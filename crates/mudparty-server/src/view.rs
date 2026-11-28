@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use mp_config::{Automation, CharacterConfig, PartyRole};
 
+use crate::findings::Finding;
 use crate::history::Position;
 use mp_engine::{AutoState, Inventory, Offline, Report, SessionState, SheetPart, Status};
 use mp_parse::{Rest, Vitals};
@@ -54,8 +55,11 @@ pub struct Card {
     pub next_leader: Option<String>,
     /// Why the bot last went offline.
     pub offline: Option<String>,
-    /// The file was edited and doesn't read; the bot keeps its old config.
+    /// The file doesn't read, or isn't read at all (a `.yml`); a running bot keeps its old
+    /// config.
     pub config_error: Option<String>,
+    /// The file's traps (#93), by level, as last read.
+    pub findings: Vec<Finding>,
     /// The last few things it did, oldest first. A line sent to the game starts `> `.
     pub events: VecDeque<String>,
     /// Lines typed on the page for a seated character, waiting for the user's line in
@@ -169,8 +173,22 @@ impl From<AutoState> for CardAutomation {
 
 impl Card {
     pub fn new(c: &CharacterConfig, main: bool) -> Self {
-        let mut card = Self {
-            name: c.name.clone(),
+        let mut card = Self::blank(&c.name, main);
+        card.configure(c, false);
+        card
+    }
+
+    /// The card for a file that doesn't read, from the file's name (#93): it says why, from
+    /// the start, rather than the file going unseen.
+    pub fn unread(name: &str, main: bool, why: String) -> Self {
+        let mut card = Self::blank(name, main);
+        card.config_error = Some(why);
+        card
+    }
+
+    fn blank(name: &str, main: bool) -> Self {
+        Self {
+            name: name.to_owned(),
             class: None,
             main,
             bot: false,
@@ -183,13 +201,14 @@ impl Card {
             room: None,
             target: None,
             tier: None,
-            automation: c.automation.into(),
+            automation: Automation::default().into(),
             party: None,
             party_file: None,
             session_leader: None,
             next_leader: None,
             offline: None,
             config_error: None,
+            findings: Vec::new(),
             events: VecDeque::new(),
             queued: Vec::new(),
             walk: None,
@@ -201,9 +220,7 @@ impl Card {
             kept: false,
             own_leader: None,
             events_total: 0,
-        };
-        card.configure(c, false);
-        card
+        }
     }
 
     /// What the card shows from the character's file; `password_set` says whether
