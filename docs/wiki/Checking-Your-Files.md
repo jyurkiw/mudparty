@@ -73,8 +73,6 @@ What it checks, besides everything the server checks when it reads a file:
 
 ## Traps: findings by level
 
-*Arrives with [PR #139](https://github.com/jyurkiw/mudparty/pull/139).*
-
 A file can read, and pass every check above, yet leave the bot (or part of it) doing nothing. `check` looks for these traps too. Each one is a **finding** with a level:
 
 - **error:** the bot can't run;

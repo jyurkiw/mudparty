@@ -94,8 +94,6 @@ It prints the web page's address (`http://127.0.0.1:7171/` by default). Open it,
 
 Nobody logs in by themselves: you log characters in, one at a time or a party at once (see [Running the Server](Running-the-Server#characters)).
 
-> **Coming with [#131](https://github.com/jyurkiw/mudparty/issues/131)–[#133](https://github.com/jyurkiw/mudparty/issues/133)** (open pull requests): the Characters page, the card's ✕, party files, and no automatic logins. Until they merge, each card has **Start** and **Stop**, and `autostart: true` starts a bot with the server.
-
 **6. Stop it** with Ctrl-C in the server's window. Every bot logs off cleanly first.
 
 ## Where next

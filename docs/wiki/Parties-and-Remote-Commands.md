@@ -15,8 +15,6 @@ party:
 
 ## Party files
 
-> **Coming with [#131](https://github.com/jyurkiw/mudparty/issues/131)–[#133](https://github.com/jyurkiw/mudparty/issues/133)** (open pull requests): the Characters page, the card's ✕, party files, and no automatic logins. Until they merge, each card has **Start** and **Stop**, and `autostart: true` starts a bot with the server.
-
 A party can also be a file in `parties/`, named after it: `Arena crew` is `parties/arena-crew.yaml`. The Characters page writes these; one written by hand reads the same.
 
 ```yaml

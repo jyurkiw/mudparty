@@ -64,7 +64,7 @@ Name it in `mudparty.toml` as `main_character` (see [Server Config](Server-Confi
 | `schema` | required | The file format. Must be `1`. | |
 | `name` | required | The character's first name, as the game knows it. The file is named after it. | |
 | `class` | none | The class, by its game name (`Warrior`, `Mage`). Shown on the card, and used to find a trainer that trains this class. | [Routines](Routines#train) |
-| `autostart` | `false` | No longer used: log characters in from the Characters page. Still read, so older files load, and the editor warns about it. (Until [#131](https://github.com/jyurkiw/mudparty/issues/131) merges, it starts the bot with the server.) | [Running the Server](Running-the-Server#characters) |
+| `autostart` | `false` | No longer used: log characters in from the Characters page. Still read, so older files load, and `check`, the editor and its card warn about it. | [Running the Server](Running-the-Server#characters) |
 | `login` | none | How the bot logs in. Without it the character can't run as a bot. | [Accounts and Login](Accounts-and-Login) |
 | `statline` | `"[HP=%h/%H,MA=%m/%M]:%r"` | The statline a bot sets so it can read its HP and MP. | [Accounts and Login](Accounts-and-Login#the-statline) |
 | `statline_restore` | `true` | Put the character's own statline back on a clean logoff. | [Accounts and Login](Accounts-and-Login#the-statline) |
