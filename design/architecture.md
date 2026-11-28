@@ -37,7 +37,7 @@ Conventions carried over from both projects:
 | Switch character | **`#switch <character>` in MudPlay, or a web button: TODO**, but the proxy is built for it from step 1. Every game link is a server-owned session; a MudPlay connection is a seat attached to one. The character left behind becomes a bot, an offline target is logged in, and a dropped MudPlay leaves its character playing as a bot (*§2.1*). |
 | Server dependence | **The server is required.** A client gets its config from the server and does not start without it. |
 | Headless bots | **Run inside the server** as tasks, not as separate processes. If the server dies they all go with it. |
-| Launching | **By hand.** Interactive clients are started by the user in their own terminals. A headless bot starts when the user presses Start on the web page (or `mudparty-server bot start <name>`), or at server start if its YAML says `autostart: true` (default off). |
+| Launching | **By hand.** Interactive clients are started by the user in their own terminals. A headless bot starts when the user logs it in from the web page's Characters page, alone or with its party (or `mudparty-server bot start <name>`). The server never starts one by itself: `autostart` is read but no longer used (*§17.3*). |
 | Client UI | **Raw pass-through** in the terminal, with `#` client commands and a one-line status bar. |
 | Party comms | **Server first.** Bots share state and orders through the server, and they also answer in-game @ commands. |
 | Following | After login a bot **joins the leader's party automatically**, then moves by the game's own party follow. |
@@ -257,7 +257,7 @@ itself, which is what lets it talk GMCP to MudPlay even though silvermere refuse
 | What | How many | Job |
 |---|---|---|
 | `mudparty-server` | one process | Owns config (YAML) and game data (SQLite). Runs the party hub, the MudPlay proxy and the web UI, translates path files, and **hosts the headless bots**. |
-| Session | a tokio task inside the server, one per character in the game | Its own telnet link to silvermere: login, parsing, combat, resting, @ commands. Driven by its engine (a **headless bot**, with no terminal, started from the web page, the CLI or `autostart`) or by a MudPlay **seat** (*§2.1*). |
+| Session | a tokio task inside the server, one per character in the game | Its own telnet link to silvermere: login, parsing, combat, resting, @ commands. Driven by its engine (a **headless bot**, with no terminal, started from the web page or the CLI) or by a MudPlay **seat** (*§2.1*). |
 | `mudparty-client` | one process per character you want a terminal for | The same engine as a headless bot, with the raw pass-through terminal on top (*§6.7*). It keeps its own link, so it can't be switched into. |
 | MudPlay | one (the user) | A seat on the proxy port, attached to the main character's session. |
 | Browser | any | The party page. |
@@ -1107,7 +1107,7 @@ zip_archives   = 3                     # older files, zipped; the oldest is dele
 schema: 1
 name: Ermias
 class: Assassin                               # checked against game data
-autostart: false                              # start as a headless bot when the server starts
+autostart: false                              # read, but no longer used (§17.3)
 login:
   account: ermias                             # password is secrets.yaml → accounts.ermias
   steps: default-silvermere                   # or an explicit list of {wait, send}
@@ -2325,7 +2325,7 @@ Moving money and items, the rules this design relies on (silvermere `commands/in
 
 ### 15.2 The party file
 
-A party file now, holding only what the money needs. The 1.2 director (#59) grows it
+A party file now, holding only what the money needs. The file itself, its name, members and leader, comes first with the Characters page (*§17.4*). The 1.2 director (#59) grows it
 into its groups (*§14.2*: `parties/<name>.yaml`).
 
 ```yaml
@@ -2603,3 +2603,221 @@ It's sent once when the editor opens.
 5. The validator's warnings (#93) and reload (#94), as they come.
 
 #58 is the whole of it.
+
+## 17. Logging characters in from a Characters page, and parties (designed 2026-11-28)
+
+Until now the page was one page of cards, one for every character file, and the server
+logged in, at start, every bot whose file said `autostart: true`. The user wants to choose
+who plays: nobody logs in until the user says so, from a Characters page that lists who
+can log in, grouped by party.
+
+What the user asked for (2026-11-28):
+- **A top bar** linking two pages: **Status** (the cards, as now) and **Characters**.
+- **The Characters page** lists every character with a character file and a login the server can use (`login.account`, with its password in `secrets.yaml`). Each has a **Log in** button.
+- **Grouping**: characters in a party are grouped under it in a **Parties** section. The rest are listed one by one in the general pool.
+- **Parties are made on this page.** A new party is named, and characters are dragged into it, or out of it.
+  - Dragged out, a character goes back to the pool, unless it's dropped on another party.
+  - Characters log in one at a time, or a whole party at once.
+- **On each card**, a red ✕ **Log out** button sits to the right of the status pill and the reload button.
+- **No automatic logins**: the server waits for the user.
+
+### 17.1 The top bar
+
+The header becomes the top bar: `mudparty`, the links **Status** and **Characters**, then
+the link state and the last result, as now. The page stays one file served at `/`, and the
+two pages are views of it, picked by the address's fragment (`/#status`, `/#characters`;
+none is Status). One feed connection serves both. The link of the page shown is marked,
+and going back and forward in the browser moves between them.
+
+### 17.2 Status
+
+The cards, as now, but only for the characters in play:
+
+- a character with a session: logging in, in the game, reconnecting, or logging off;
+- the main character, always, since it logs in through MudPlay;
+- a bot that went offline by itself (its login failed, it was taken over, it hung up, its
+  link dropped for good) keeps its card, with the reason, until it's dismissed, so the
+  reason isn't lost.
+
+With nobody in play, Status says so and links to Characters.
+
+**The ✕ button** (red, right of the status pill and ↻):
+- On a running bot, it logs it off (the `stop` order). Once it's offline, the card goes.
+- On a bot already offline by itself, it dismisses the card.
+- A character played in MudPlay has no ✕: it logs out in MudPlay.
+- An unattended character (MudPlay dropped) has one, since the server holds its link.
+
+The card's own **Start** and **Stop** buttons go: logging in moves to Characters, and
+logging out to the ✕. Its other controls stay.
+
+### 17.3 No automatic logins
+
+The server starts no bot by itself any more. It starts one when:
+- the user presses **Log in** for it, or for its party;
+- `mudparty-server bot start <name>` is run;
+- MudPlay connects as it.
+
+The `autostart` setting is still read, so old files keep loading (kept as it is, with a
+comment beside it saying why; see the legacy-formats convention), but it does nothing.
+The editor's validator (#93) warns about it:
+`autostart is no longer used: log characters in from the Characters page`. It's no
+`check` problem, which would block a reload or a start.
+The editor's Character tab (*§16.1*) drops it. The design's earlier mentions (*§1*, *§3*,
+*§7.3*) are updated to say so.
+
+### 17.4 Party files
+
+A party is a file, `parties/<file>.yaml`, as *§15.2* planned. This round writes only what
+the Characters page needs; the money settings (#97) and the director's (#59) come later
+in the same file.
+
+```yaml
+# parties/arena-crew.yaml
+schema: 1
+name: Arena crew
+leader: Grond          # optional: the member the others follow in the game
+members: [Grond, Braven, Tzarst]
+```
+
+- **`name`** is the party's name as typed: 1 to 30 letters, digits, spaces, `-` or `_`.
+  - The file is named after it, in lower case, with spaces as `-`: `Arena crew` is `arena-crew.yaml`.
+  - Two names that make the same file name are refused.
+  - Renaming a party renames its file.
+- **`members`** are character files, in order, and a character is in one party at most.
+  - A name with no file is kept, and shown greyed out (the file may come back), and `check` warns about it.
+  - A character in two parties stays in the first by file name, and the others say so.
+- **`leader`** is a member's name. Left out, it's the first member.
+  - Members log in to join the leader's party in the game. For a member, the party file's leader takes the place of the character file's `party.leader`; for a character in no party, `party.leader` works as now.
+  - The leader may be the main character, a member played in MudPlay.
+- **Who writes them**: the page writes party files whole, atomically (written beside the file, then renamed, as the editor saves), so comments in one are lost. They're the page's files, though one written by hand reads the same.
+  - The server watches `parties/` as it watches `characters/`, so a hand edit shows at once.
+  - `check` reads a party file: its name and file name, members with no file, a leader who isn't a member, and characters in two parties.
+
+### 17.5 The Characters page
+
+```
+Characters                                                    [ New party ]
+
+Parties
+┌ Arena crew ──────────── [Log in party] [Log out party] [Rename] [Delete] ┐
+│ ★ Grond     Warrior  L3   in the game     [Log out]                       │
+│   Braven    Cleric   L2   offline         [Log in ]                       │
+│   Tzarst    Mage     L2   offline         [Log in ]                       │
+└───────────────────────────────────────────────────────────────────────────┘
+┌ Healers ─────────────── [Log in party] … ┐
+│ (drop characters here)                   │
+└──────────────────────────────────────────┘
+
+Not in a party
+  Artemis   Thief   L1   offline   [Log in]
+  Ermias    Mage    L4   offline   [Log in]
+
+Can't log in yet: Raijin (main character, MudPlay) · Kade (no password)
+```
+
+**Each character's row** shows:
+- the name;
+- the class, and the level as its sheet last said;
+- its state, as the card's pill says it;
+- **Log in**, or **Log out** while it's in play.
+
+The rows are dragged by the whole row.
+
+**Who's listed** follows the request: characters with a file, a login and a password.
+- The others are named on one line at the bottom, with why. The usual ones are the main character (no login: it plays through MudPlay) and a bot with no password yet.
+- The main character can still be dragged from that line into a party, so it can lead one. Its row in the party has no Log in.
+
+**Parties:**
+- **New party** asks for a name, then shows the party, empty, at the bottom of Parties.
+- **Rename** edits the name in place.
+- **Delete** asks first. Its members go back to the pool; it logs nobody out.
+- **Drag and drop**, onto a party or onto the pool:
+  - dropped on a party, the character joins it, leaving any other;
+  - dropped on the pool, it leaves its party;
+  - dropped where it already is, nothing changes.
+
+  Every drop is saved at once. Dragging works with a mouse. A touch screen has no HTML drag and drop, so each row also has a **Move to…** menu, which does the same and works from the keyboard.
+- **The leader** is marked ★. Pressing the ★ space of another member makes it the leader.
+- **Log in party** logs in every member that isn't in play: the leader first, then the others in order, a moment apart, so the members find the leader in the game to join.
+  - A leader played in MudPlay isn't logged in. The members join when it's there, as party join already waits and asks again (*§6.5*).
+- **Log out party** logs out every member the server runs, the leader last.
+- **A member in play when it changes party**: what's changed is the file, and the game party isn't touched while it plays. The row says `joins <leader> at its next login`, and ↻ (reload, #94) restarts it on the change.
+
+### 17.6 The server's side
+
+**The feed:**
+- The page's `state` message carries the parties, `parties: [{ name, file, leader, members, problems }]`.
+- Each card gains:
+  - `can_log_in`: a login, and a password set;
+  - `party_file`: the party it's in, if any (#132);
+  - `in_play`: whether Status shows it. That's a session, or the main character, or offline for any reason but an orderly logoff (or the server going) and not dismissed yet.
+
+**New orders on the feed** (`v: 1`), each answered with `result`, its `order` named as for reload:
+
+| Order | What it does |
+|---|---|
+| `party_new { name }` | Writes an empty party file. |
+| `party_rename { party, name }` | Writes the file under its new name, then removes the old one. |
+| `party_delete { party }` | Removes the file. |
+| `party_move { character, party }` | Moves a character into a party, out of any other. `party: null` takes it out of all. |
+| `party_leader { party, character }` | Makes a member the leader. |
+| `party_login { party }` | Logs in every member not in play, leader first. |
+| `party_logout { party }` | Logs out every member the server runs, leader last. |
+| `dismiss { name }` | Takes an offline card off Status. |
+
+`start` and `stop` stay, as the Characters page's Log in and the card's ✕.
+
+**Starting a member**: `start_bot` takes the leader from the party file when the character
+is in one, else from its own `party.leader`. Every order that writes a party file reads it
+first and checks it against the files on disk, so two pages open at once can't undo each
+other's moves without seeing it.
+
+### 17.7 Not in this round
+
+- The party's money and banker (#97 and after), and the director (#59): their settings go in the same party file later.
+- Changing the game party of a member while it plays: it takes the change at its next login.
+- Logging in the main character from the page: it logs in through MudPlay.
+- Reordering members within a party by dragging. The order is the drop order, and only the leader's place matters.
+- Party files edited in the page's editor (*§16*). The Characters page is their editor.
+
+### 17.8 Build order: three PRs
+
+1. **Log in from the Characters page** (the foundation, #131):
+   - no automatic logins, with `autostart` read but unused, and warned about;
+   - the top bar and the two views;
+   - Characters listing those who can log in, with Log in;
+   - Status showing only who's in play, with dismissal;
+   - the card's red ✕;
+   - the card's Start and Stop go;
+   - `can_log_in`, `in_play` and the `dismiss` order on the feed;
+   - README and wiki.
+
+   Tests: the server starts nobody; the feed's new fields; dismissal; and the page script in the Node harness.
+2. **Party files** (server, #132):
+   - `parties/<file>.yaml`: read, checked, watched, and written atomically;
+   - the party orders: new, rename, delete, move, leader;
+   - log in and log out by party;
+   - a member's leader taken from its party file;
+   - `check` for party files.
+
+   Tests: config, the orders' file writes and refusals, and a stock-world party login where the members join the leader.
+3. **Parties on the Characters page** (#133):
+   - the Parties section and the pool;
+   - New party, Rename, Delete;
+   - drag and drop, and Move to…;
+   - the ★ leader;
+   - Log in party and Log out party;
+   - the next-login note.
+
+   Tests: the page script in the Node harness, drops included.
+
+After the third, #97 (the party file and its banker) builds on the file from the second.
+
+### 17.9 Settled for now
+
+The user said to start (2026-11-28) without changing these, so they stand until changed:
+
+1. **Status** shows only who's in play, plus offline cards kept until they're dismissed.
+2. **The main character** is named on the "can't log in" line, and can be dragged into a party to lead it.
+3. **`autostart`** is ignored, with a warning, so old files keep loading.
+4. **Log out party** is built, mirroring Log in party.

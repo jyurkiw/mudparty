@@ -38,6 +38,23 @@
   .mode.offline { color: var(--dim); }
   /* Read the character's file again (#94), right of the activity pill. */
   .top .reload { padding: 0 6px; line-height: 1.3; }
+  /* Log out, or take an offline card off Status (#131), right of the reload button. */
+  .top .logout { padding: 0 6px; line-height: 1.3; color: #c62828; font-weight: 700; }
+  /* The top bar's pages (#131, design §17.1). */
+  nav { display: flex; gap: 12px; }
+  nav a { color: var(--dim); text-decoration: none; padding-bottom: 2px; }
+  nav a.here { color: var(--ink); border-bottom: 2px solid var(--mp); }
+  main[hidden], #characters[hidden] { display: none; }
+  /* The Characters page (#131, design §17.5). */
+  #characters { display: flex; flex-direction: column; gap: 12px; }
+  .roster { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+            padding: 8px 12px; display: flex; flex-direction: column; }
+  .roster h2 { font-size: 14px; margin: 4px 0 6px; }
+  .who { display: grid; grid-template-columns: 9em 1fr 4em 8em auto; gap: 8px;
+         align-items: baseline; padding: 4px 0; border-top: 1px solid var(--line); }
+  .who:first-of-type { border-top: 0; }
+  .who .mode { margin-left: 0; justify-self: start; }
+  .empty { color: var(--dim); padding: 16px; }
   .bar { height: 18px; background: var(--chip); border-radius: 3px; position: relative;
          overflow: hidden; }
   .bar > i { position: absolute; inset: 0 auto 0 0; }
@@ -112,11 +129,16 @@
 <body>
 <header>
   <h1>mudparty</h1>
+  <nav>
+    <a href="#status" id="to-status">Status</a>
+    <a href="#characters" id="to-characters">Characters</a>
+  </nav>
   <span id="link">connecting…</span>
   <span id="server" class="note"></span>
   <span id="result"></span>
 </header>
 <main id="party"></main>
+<main id="characters" hidden></main>
 <dialog id="sheet"></dialog>
 <dialog id="text"></dialog>
 <dialog id="history"></dialog>
@@ -124,6 +146,7 @@
 "use strict";
 let ws;
 const party = document.getElementById("party");
+const characters = document.getElementById("characters");
 const link = document.getElementById("link");
 const result = document.getElementById("result");
 const sheetBox = document.getElementById("sheet");
@@ -443,8 +466,6 @@ function card(m) {
     m.queued.length ? el("div", { class: "note" }, "queued: " + m.queued.join(" · ")) : null,
   ] : (m.bot || m.driver === "unattended") ? [
     el("div", { class: "row" },
-      el("button", { disabled: m.running, onclick: () => order(m.name, { order: "start" }) }, "Start"),
-      el("button", { disabled: !m.running, onclick: () => order(m.name, { order: "stop" }) }, "Stop"),
       el("button", { disabled: !inGame, onclick: () => order(m.name, { order: "wait" }) }, "Wait"),
       el("button", { disabled: !inGame, onclick: () => order(m.name, { order: "ok" }) }, "Ok"),
       a.stopped
@@ -476,7 +497,8 @@ function card(m) {
                          : "Reload the character file",
         "aria-label": "Reload the character file",
         onclick: () => order(m.name, { order: "reload" }),
-      }, "↻")),
+      }, "↻"),
+      logout(m)),
     m.vitals ? bar("hp", m.vitals.hp, m.vitals.max_hp) : null,
     m.vitals ? bar("mp", m.vitals.mp, m.vitals.max_mp) : null,
     xpBar(m.sheet.exp),
@@ -556,13 +578,77 @@ function drawHistory(fresh) {
   else list.scrollTop = keep;
 }
 
+/// The card's red ✕ (#131): logs a bot out, or takes an offline card off Status. A
+/// character played in MudPlay logs out there, so its card has none.
+function logout(m) {
+  if (m.driver === "seat" || (m.main && !m.running)) return null;
+  if (m.running) {
+    return el("button", {
+      class: "logout", title: "Log out", "aria-label": "Log out",
+      disabled: m.mode === "logging_off",
+      onclick: () => order(m.name, { order: "stop" }),
+    }, "✕");
+  }
+  return el("button", {
+    class: "logout", title: "Take this card off Status", "aria-label": "Dismiss",
+    onclick: () => order(m.name, { order: "dismiss" }),
+  }, "✕");
+}
+
+/// Which page the address names: `#characters`, else Status.
+function page() {
+  return location.hash === "#characters" ? "characters" : "status";
+}
+
+/// Why a character the Characters page can't log in isn't listed.
+function cantLogIn(m) {
+  if (m.main) return "main character, MudPlay";
+  if (!m.bot) return "no login";
+  return "no password";
+}
+
+/// One character on the Characters page: its state, and Log in or Log out.
+function who(m) {
+  const level = m.sheet.status ? "L" + m.sheet.status.level : "";
+  const out = m.running && m.driver !== "seat";
+  return el("div", { class: "who" },
+    el("span", { class: "name" }, m.name),
+    el("span", { class: "class" }, m.class || ""),
+    el("span", { class: "note" }, level),
+    el("span", { class: "mode " + m.mode }, m.mode.replace("_", " ")),
+    out
+      ? el("button", { disabled: m.mode === "logging_off",
+                       onclick: () => order(m.name, { order: "stop" }) }, "Log out")
+      : el("button", { disabled: m.running,
+                       onclick: () => order(m.name, { order: "start" }) }, "Log in"));
+}
+
+/// The Characters page (#131, design §17.5): who can log in, and who can't, and why.
+function drawCharacters(members) {
+  const able = members.filter((m) => m.can_log_in);
+  const rest = members.filter((m) => !m.can_log_in);
+  const list = el("section", { class: "roster" }, el("h2", {}, "Characters"),
+    ...(able.length ? able.map(who)
+      : [el("div", { class: "note" }, "No character has a login and a password yet.")]));
+  characters.replaceChildren(list, rest.length ? el("div", { class: "note" },
+    "Can't log in yet: " + rest.map((m) => `${m.name} (${cantLogIn(m)})`).join(" · ")) : null);
+}
+
 function render(msg) {
   lastMsg = msg;
   if (sheetOpen) drawSheet();
+  const here = page();
+  party.hidden = here !== "status";
+  characters.hidden = here !== "characters";
+  document.getElementById("to-status").className = here === "status" ? "here" : "";
+  document.getElementById("to-characters").className = here === "characters" ? "here" : "";
+  drawCharacters(msg.members);
   // Keep what's half-typed in a box across a redraw.
   const typed = [...party.querySelectorAll("input")].map((i) => i.value);
   const focus = [...party.querySelectorAll("input")].indexOf(document.activeElement);
-  party.replaceChildren(...msg.members.map(card));
+  const playing = msg.members.filter((m) => m.in_play);
+  party.replaceChildren(...(playing.length ? playing.map(card) : [el("div", { class: "empty" },
+    "Nobody is in play. ", el("a", { href: "#characters" }, "Log characters in"), ".")]));
   const inputs = party.querySelectorAll("input");
   typed.forEach((v, i) => { if (inputs[i]) inputs[i].value = v; });
   if (focus >= 0 && inputs[focus]) inputs[focus].focus();
@@ -595,6 +681,8 @@ function connect() {
     setTimeout(connect, 2000);
   };
 }
+// Back and forward move between the pages.
+window.addEventListener("hashchange", () => { if (lastMsg) render(lastMsg); });
 connect();
 </script>
 </body>

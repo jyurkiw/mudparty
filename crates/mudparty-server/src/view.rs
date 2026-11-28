@@ -24,6 +24,12 @@ pub struct Card {
     pub bot: bool,
     /// It has a session now.
     pub running: bool,
+    /// It has a login and a password set, so the Characters page can log it in (#131).
+    pub can_log_in: bool,
+    /// Status shows it (#131, design §17.2): it has a session, it's the main character, or
+    /// it went offline by itself (its login failed, it was taken over, its link dropped) and
+    /// hasn't been dismissed, so the reason isn't lost.
+    pub in_play: bool,
     /// Who drives the session: `engine` (a headless bot), `seat` (MudPlay), or
     /// `unattended` (MudPlay dropped; the character stays in the game, idle).
     pub driver: Option<&'static str>,
@@ -59,6 +65,9 @@ pub struct Card {
     state: Option<SessionState>,
     #[serde(skip)]
     resting: bool,
+    /// Offline by itself, and not dismissed yet.
+    #[serde(skip)]
+    kept: bool,
     /// Events ever added, so the server can tell which are new (for the text history).
     #[serde(skip)]
     events_total: u64,
@@ -155,6 +164,8 @@ impl Card {
             main,
             bot: false,
             running: false,
+            can_log_in: false,
+            in_play: main,
             driver: None,
             mode: "offline",
             vitals: None,
@@ -173,16 +184,19 @@ impl Card {
             sheet: CardSheet::default(),
             state: None,
             resting: false,
+            kept: false,
             events_total: 0,
         };
-        card.configure(c);
+        card.configure(c, false);
         card
     }
 
-    /// What the card shows from the character's file.
-    pub fn configure(&mut self, c: &CharacterConfig) {
+    /// What the card shows from the character's file; `password_set` says whether
+    /// `secrets.yaml` has a password for its account.
+    pub fn configure(&mut self, c: &CharacterConfig, password_set: bool) {
         self.class = c.class.clone();
         self.bot = c.login.is_some();
+        self.can_log_in = self.bot && password_set;
         if !self.running {
             self.automation = c.automation.into();
         }
@@ -192,6 +206,8 @@ impl Card {
     /// A session started: a fresh one, so nothing of the last one is current.
     pub fn started(&mut self, automation: Automation, seated: bool) {
         self.running = true;
+        self.kept = false;
+        self.in_play = true;
         self.driver = Some(if seated { "seat" } else { "engine" });
         self.state = Some(SessionState::Connecting);
         self.vitals = None;
@@ -223,6 +239,16 @@ impl Card {
     }
 
     /// How many events it has ever had.
+    /// Takes an offline card off Status (the ✕, #131). A card with a session stays.
+    pub fn dismiss(&mut self) -> Result<(), String> {
+        if self.running {
+            return Err(format!("{} is in play: log it out first", self.name));
+        }
+        self.kept = false;
+        self.in_play = self.main;
+        Ok(())
+    }
+
     pub fn events_total(&self) -> u64 {
         self.events_total
     }
@@ -253,6 +279,9 @@ impl Card {
                         let why = offline_text(off);
                         self.event(format!("offline: {why}"));
                         self.offline = Some(why);
+                        // Logged off as asked, or the server going: nothing to keep.
+                        self.kept = !matches!(off, Offline::LoggedOff | Offline::Dropped);
+                        self.in_play = self.main || self.kept;
                     }
                     _ => {}
                 }

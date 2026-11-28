@@ -132,6 +132,20 @@ async fn a_change_is_checked_before_it_is_saved() {
         "{:?}",
         c.warnings
     );
+
+    // `autostart` reads, but does nothing now (#131).
+    let auto = ERMIAS.replace(
+        "class: Warrior",
+        "class: Warrior
+autostart: true",
+    );
+    let c = server.edit_check("Ermias", EditInput::Yaml(auto)).unwrap();
+    assert_eq!(c.problems, Vec::<String>::new());
+    assert!(
+        c.warnings.iter().any(|w| w.contains("autostart")),
+        "{:?}",
+        c.warnings
+    );
     server.shutdown().await;
     sm.stop().await.unwrap();
 }
