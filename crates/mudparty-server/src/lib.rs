@@ -7,6 +7,7 @@
 
 pub mod check;
 pub mod editor;
+pub mod findings;
 pub mod history;
 mod parties;
 pub mod proxy;
@@ -44,6 +45,8 @@ use view::Card;
 
 pub use check::{Checked, check, check_text};
 pub use editor::{Choices, EditChecked, EditInput, Opened, Saved};
+use findings::Facts;
+pub use findings::{Finding, Level};
 pub use parties::{PartyOrder, PartyView};
 
 /// Waits before each reconnect of a lost link; the last one repeats (design §6.2).
@@ -279,23 +282,21 @@ impl Server {
         server.record("start", json!({"root": root.display().to_string()}));
         server.open_gamedata();
         server.watch(&characters, &parties)?;
-        let mut names: Vec<String> = std::fs::read_dir(&characters)?
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&characters)?
             .filter_map(|e| e.ok())
-            .filter_map(|e| {
-                let p = e.path();
-                (p.extension()? == "yaml").then(|| p.file_stem()?.to_str().map(str::to_owned))?
-            })
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
             .collect();
-        names.sort();
-        for name in names {
-            let Ok(c) = load_character(&characters.join(format!("{name}.yaml"))) else {
-                continue;
-            };
-            server.card_for(&c.value);
-            // No bot logs in by itself any more: the user logs it in from the Characters
-            // page (#131, design §17.3). The setting still reads.
-            if c.value.autostart {
-                server.record("autostart_ignored", json!({"character": name}));
+        files.sort();
+        for path in files {
+            // Every file gets a card from the start, one that doesn't read saying why (#93).
+            server.reload(&path);
+            if let Ok(c) = load_character(&path)
+                && c.value.autostart
+            {
+                // No bot logs in by itself any more: the user logs it in from the
+                // Characters page (#131, design §17.3). The setting still reads.
+                server.record("autostart_ignored", json!({"character": c.value.name}));
             }
         }
         server.refresh_parties();
@@ -493,7 +494,8 @@ impl Server {
         }
     }
 
-    /// Makes or refreshes the card for a character file.
+    /// Makes or refreshes the card for a character file, with its traps (#93), which are
+    /// logged too.
     fn card_for(&self, c: &CharacterConfig) {
         let main = self.config.main_character.as_deref() == Some(c.name.as_str());
         let last = self.last_position(&c.name);
@@ -504,17 +506,72 @@ impl Server {
                 .password(&l.account)
                 .is_some()
         });
+        let found = self.findings_for(c);
+        if !found.is_empty() {
+            self.record("findings", json!({"character": c.name, "findings": found}));
+        }
         self.cards
             .lock()
             .expect("cards lock")
             .entry(c.name.clone())
-            .and_modify(|card| card.configure(c, password_set))
+            .and_modify(|card| {
+                card.configure(c, password_set);
+                card.findings = found.clone();
+            })
             .or_insert_with(|| {
                 let mut card = Card::new(c, main);
                 card.configure(c, password_set);
+                card.findings = found.clone();
                 card.last_position = last;
                 card
             });
+        self.changed.send_modify(|n| *n += 1);
+    }
+
+    /// A character file's traps (#93), against the secrets, the game data and its routine.
+    fn findings_for(&self, c: &CharacterConfig) -> Vec<Finding> {
+        let routine = c
+            .routine
+            .as_ref()
+            .and_then(|rr| load_routine(&self.root.join("routines"), &c.name, rr).ok());
+        let secrets = self.secrets.lock().expect("secrets lock").clone();
+        let gd = self.gamedata.lock().expect("gamedata lock");
+        let facts = Facts {
+            secrets: &secrets,
+            gd: gd.as_ref(),
+            main_character: self.config.main_character.as_deref(),
+            routine: routine.as_ref(),
+        };
+        findings::character(c, &format!("characters/{}.yaml", c.name), &facts)
+    }
+
+    /// `text` with the data root's path taken out of the file names in it, so a card says
+    /// `characters/Grond.yaml` rather than the whole path.
+    fn root_relative(&self, text: &str) -> String {
+        let root = self.root.display().to_string();
+        let mut out = text.to_owned();
+        for r in [
+            root.clone(),
+            root.replace('\\', "/"),
+            root.replace('/', "\\"),
+        ] {
+            for sep in ['/', '\\'] {
+                out = out.replace(&format!("{r}{sep}"), "");
+            }
+        }
+        out.replace("characters\\", "characters/")
+    }
+
+    /// The card for a file that doesn't read, or isn't read, says why: made from the file's
+    /// name when there's no card yet (#93).
+    fn card_unread(&self, name: &str, why: String) {
+        let main = self.config.main_character.as_deref() == Some(name);
+        self.cards
+            .lock()
+            .expect("cards lock")
+            .entry(name.to_owned())
+            .and_modify(|card| card.config_error = Some(why.clone()))
+            .or_insert_with(|| Card::unread(name, main, why.clone()));
         self.changed.send_modify(|n| *n += 1);
     }
 
@@ -1130,18 +1187,45 @@ impl Server {
     /// An edited character file (design §5.1): a running bot gets the new config if it reads
     /// and changed; if it doesn't read, the bot keeps the old one and the error is reported.
     fn reload(&self, path: &Path) {
-        if path.extension().is_none_or(|e| e != "yaml") {
-            return;
-        }
         let Some(name) = path.file_stem().and_then(|s| s.to_str()).map(str::to_owned) else {
             return;
         };
+        if name.starts_with('.') {
+            // The editor's half-written temporary file.
+            return;
+        }
+        if path.extension().is_none_or(|e| e != "yaml") {
+            // A `.yml` isn't read, but it gets a card saying so, unless its `.yaml` has one.
+            let file = format!(
+                "characters/{}",
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or_default()
+            );
+            if let Some(f) = findings::unread_extension(&file)
+                && path.exists()
+                && !self.file(&name).exists()
+            {
+                self.record("file_ignored", json!({"file": file, "why": f.why}));
+                self.card_unread(&name, format!("{file}: {}", f.why));
+            }
+            return;
+        }
         let loaded = load_character(path);
         match &loaded {
             Ok(l) => self.card_for(&l.value),
             Err(e) => {
-                let message = e.to_string();
-                self.card(&name, |c| c.config_error = Some(message));
+                let message = self.root_relative(&e.to_string());
+                if !self.bots.lock().expect("bots lock").contains_key(&name) {
+                    // A running bot's is recorded below, with the event.
+                    self.record("config_error", json!({"character": name, "error": message}));
+                }
+                if path.exists() {
+                    self.card_unread(&name, message);
+                } else {
+                    // Removed: a card it had says so, but none is made for it.
+                    self.card(&name, |c| c.config_error = Some(message));
+                }
             }
         }
         let mut bots = self.bots.lock().expect("bots lock");

@@ -6,11 +6,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use mp_config::{CharacterConfig, Melee, character_from_text, revision};
+use mp_config::{CharacterConfig, character_from_text, revision};
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 
-use crate::{Server, check_text};
+use crate::{Finding, Server, check_text};
 
 /// What the page sends: the forms' file, as JSON, or the YAML tab's text.
 #[derive(Debug, Clone)]
@@ -39,8 +39,8 @@ pub struct Opened {
 pub struct EditChecked {
     /// What blocks a save: the file doesn't read, or `check` finds it can't run.
     pub problems: Vec<String>,
-    /// What doesn't: traps such as targeting with nothing to attack with (#93).
-    pub warnings: Vec<String>,
+    /// What doesn't: traps such as targeting with nothing to attack with, by level (#93).
+    pub findings: Vec<Finding>,
     /// The YAML a save would write.
     pub yaml: String,
 }
@@ -134,28 +134,6 @@ fn has_comments(text: &str) -> bool {
     })
 }
 
-/// Traps a file can hold though it reads and runs (#93's start): warnings, not problems.
-fn warnings(c: &CharacterConfig, file: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let combat = &c.combat;
-    if !combat.targeting.is_empty()
-        && combat.melee == Melee::None
-        && combat.tiers.is_empty()
-        && combat.room_tiers.is_empty()
-        && combat.by_level.iter().all(|b| b.spells.is_empty())
-    {
-        out.push(format!(
-            "{file}: combat: targeting picks targets, but with no melee and no spells the bot never attacks; set `melee: a`, or add a spell"
-        ));
-    }
-    if c.autostart {
-        out.push(format!(
-            "{file}: autostart is no longer used: log characters in from the Characters page"
-        ));
-    }
-    out
-}
-
 /// Writes `text` to `path` beside it first, then renamed into place, so a reader (the
 /// server's watcher) never sees half of it.
 pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
@@ -225,13 +203,9 @@ impl Server {
             }
         };
         let checked = check_text(&self.root, &path, &yaml, None).map_err(|e| e.to_string())?;
-        let file = format!("characters/{name}.yaml");
-        let warnings = character_from_text(&path, &yaml)
-            .map(|c| warnings(&c, &file))
-            .unwrap_or_default();
         Ok(EditChecked {
             problems: checked.problems,
-            warnings,
+            findings: checked.findings,
             yaml,
         })
     }

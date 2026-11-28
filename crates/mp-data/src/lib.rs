@@ -916,6 +916,22 @@ impl GameData {
             .map_err(err(&self.path))
     }
 
+    /// Every spell with this command name, case-blind, by number. Several can share one:
+    /// the stock world's `mmis` is a mage's magic missile and a monster's rat missile.
+    pub fn spells_by_short(&self, short: &str) -> Result<Vec<Spell>, DataError> {
+        let e = err(&self.path);
+        let mut q = self
+            .conn
+            .prepare(&format!(
+                "SELECT {SPELL_COLUMNS} FROM spells WHERE short = ?1 COLLATE NOCASE ORDER BY number"
+            ))
+            .map_err(&e)?;
+        q.query_map(params![short], spell_row)
+            .map_err(&e)?
+            .collect::<Result<_, _>>()
+            .map_err(&e)
+    }
+
     /// Every class, by number.
     pub fn classes(&self) -> Result<Vec<Class>, DataError> {
         let e = err(&self.path);

@@ -437,6 +437,12 @@ function lastSeen(p) {
   return `last seen: ${room}${hp} · ${p.why} · ${when}`;
 }
 
+/// One of a file's traps (#93): an error or warning in the warning colour, a note dimmed.
+function finding(f) {
+  const at = f.field ? f.field + ": " : "";
+  return el("div", { class: f.level === "note" ? "note" : "badge" }, `${f.level}: ${at}${f.why}`);
+}
+
 function card(m) {
   const inGame = ["idle", "fighting", "resting", "waiting"].includes(m.mode);
   const a = m.automation;
@@ -450,6 +456,7 @@ function card(m) {
   const fight = m.target ? `${m.target}${m.tier ? " — " + m.tier : ""}` : null;
   const badges = [];
   if (m.config_error) badges.push(el("div", { class: "badge" }, "config error: " + m.config_error));
+  for (const f of m.findings || []) badges.push(finding(f));
   if (reloadErrors.has(m.name)) {
     badges.push(el("div", { class: "badge reload" }, "reload: " + reloadErrors.get(m.name)));
   }
@@ -602,9 +609,19 @@ function page() {
 
 /// Why a character the Characters page can't log in isn't listed.
 function cantLogIn(m) {
+  if (m.config_error && !m.bot) return "its file doesn't read: " + m.config_error;
   if (m.main) return "main character, MudPlay";
   if (!m.bot) return "no login";
   return "no password";
+}
+
+/// How many traps a character's file has (#93), each listed on hover; none, nothing.
+function traps(m) {
+  const fs = m.findings || [];
+  if (!fs.length) return null;
+  const worst = fs.some((f) => f.level !== "note") ? "badge" : "note";
+  const said = (f) => `${f.level}: ${f.field ? f.field + ": " : ""}${f.why}`;
+  return el("span", { class: worst, title: fs.map(said).join("\n") }, `⚠ ${fs.length}`);
 }
 
 /// One character on the Characters page: its state, and Log in or Log out.
@@ -615,6 +632,7 @@ function who(m) {
     el("span", { class: "name" }, m.name),
     el("span", { class: "class" }, m.class || ""),
     el("span", { class: "note" }, level),
+    traps(m),
     el("span", { class: "mode " + m.mode }, m.mode.replace("_", " ")),
     out
       ? el("button", { disabled: m.mode === "logging_off",

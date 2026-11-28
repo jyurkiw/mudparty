@@ -2542,9 +2542,16 @@ What's checked, from the forms or the YAML tab, a moment after each change:
 
 1. **Reading:** `CharacterConfig::from_yaml`, the same check the server uses. Any problem blocks the save.
 2. **`check`** (*§14.9*): places that don't name a room or can't be walked to, a routine that doesn't load, an item no shop sells. These block the save too.
-3. **The validator** (#93): traps such as targeting with no melee or tiers, or `name:` not matching the file. These are warnings: shown, not blocking.
+3. **The validator** (#93): traps such as targeting with no melee or tiers, a spell the class can't cast, or a login with no password. Each is a *finding* with a level, shown but not blocking.
 
 Each problem is shown at the setting it concerns, as `check` names it (`combat.tiers[0].spell`), and listed above the Save button.
+
+**The validator's findings** (#93, `mudparty-server/src/findings.rs`). Each has a level:
+- **error:** the bot can't run (no password in `secrets.yaml`);
+- **warning:** it runs, but part of it never does anything;
+- **note:** probably not what was meant.
+
+None of them blocks a save or a login. They're reported in four places: by `check` (each line prefixed with its level, plus `--strict`, which exits 1 on warnings as well as errors), in the editor (`findings` on `edit_checked`), on the card (a Status card lists them, a Characters row shows `⚠ n` with the list on hover), and in `logs/server.jsonl` (`findings`). A file in `characters/` that doesn't read gets a card from the start, made from its file name and saying why. So does a `.yml` that the server ignores (`file_ignored`). The class facts come from the game data's classes: `magery` is the kind of magic, and `magelvl` how far into it the class goes. A spell is the class's when its kind matches and its `magelvl` is within the class's. Weapon skills and meditation aren't imported yet, so the traps that need them wait.
 
 ### 16.4 Saving
 

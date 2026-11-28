@@ -17,6 +17,10 @@
 //! - **A party** (*§17.4*): its file named after it, every member with a character file, its
 //!   leader a member, and no member in an earlier party (by file name) first.
 //!
+//! - **Traps** (#93): what reads and runs, yet leaves part of the bot doing nothing, each
+//!   at its level (*findings*), and a file in `characters/` or `routines/` that the server
+//!   doesn't read for its extension. They don't count as problems.
+//!
 //! The game data is opened as the server opens it, imported from `silvermere.db` first when
 //! `gamedata/` hasn't it yet.
 
@@ -25,13 +29,14 @@ use std::path::Path;
 
 use anyhow::Context;
 use mp_config::{
-    CharacterConfig, ConfigError, PartyFile, Place, Routine, RoutineRef, RuleSpec,
+    CharacterConfig, ConfigError, PartyFile, Place, Routine, RoutineRef, RuleSpec, Secrets,
     character_from_text, load_routine, load_server,
 };
 use mp_data::GameData;
 use mp_data::places::{Local, Places};
 use mp_engine::RouteRules;
 
+use crate::findings::{self, Facts, Finding};
 use crate::parties::party_problems;
 use crate::{circuit_lairs, data_rules, in_parties, open_gamedata, place};
 
@@ -42,6 +47,8 @@ pub struct Checked {
     pub text: String,
     /// What would stop it, each `file: field: why`, the file named from the data root.
     pub problems: Vec<String>,
+    /// Its traps (#93), each with its level: they don't stop it.
+    pub findings: Vec<Finding>,
 }
 
 /// Checks `file`, a character's, a routine's or a places local file, on the data root
@@ -63,7 +70,11 @@ pub fn check_text(
     let mut out = Problems {
         root,
         list: Vec::new(),
+        findings: Vec::new(),
     };
+    if let Some(f) = findings::unread_extension(&out.name(file)) {
+        out.findings.push(f);
+    }
     let places_dir = root.join("places");
     let places = if places_dir.is_dir() {
         match Places::load(&places_dir) {
@@ -77,11 +88,19 @@ pub fn check_text(
         Places::default()
     };
     let (gd, _) = open_gamedata(root, &config).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let secrets_path = root.join("secrets.yaml");
+    let secrets = if secrets_path.exists() {
+        Secrets::load(&secrets_path)?
+    } else {
+        Secrets::default()
+    };
     let world = World {
         root,
         places: &places,
         gd: &gd,
         level,
+        secrets: &secrets,
+        main_character: config.main_character.as_deref(),
     };
     let printed = match kind(file, text) {
         Kind::Local => world.local(&mut out, file, text),
@@ -142,16 +161,21 @@ fn party(out: &mut Problems, root: &Path, file: &Path, text: &str) -> String {
 struct Problems<'a> {
     root: &'a Path,
     list: Vec<String>,
+    findings: Vec<Finding>,
 }
 
 impl Problems<'_> {
-    fn add(&mut self, file: &Path, field: &str, why: &str) {
-        let name = file
-            .strip_prefix(self.root)
+    /// `file` named from the data root, with forward slashes.
+    fn name(&self, file: &Path) -> String {
+        file.strip_prefix(self.root)
             .unwrap_or(file)
             .display()
             .to_string()
-            .replace('\\', "/");
+            .replace('\\', "/")
+    }
+
+    fn add(&mut self, file: &Path, field: &str, why: &str) {
+        let name = self.name(file);
         self.list.push(if field.is_empty() {
             format!("{name}: {why}")
         } else {
@@ -169,6 +193,7 @@ impl Problems<'_> {
         Checked {
             text,
             problems: self.list,
+            findings: self.findings,
         }
     }
 }
@@ -184,6 +209,8 @@ struct World<'a> {
     places: &'a Places,
     gd: &'a GameData,
     level: Option<u32>,
+    secrets: &'a Secrets,
+    main_character: Option<&'a str>,
 }
 
 impl World<'_> {
@@ -229,6 +256,19 @@ impl World<'_> {
             }
         };
         self.spells(out, file, &c);
+        // The traps, against the routine as it reads, before its places are resolved.
+        let routine = c
+            .routine
+            .as_ref()
+            .and_then(|rr| load_routine(&self.root.join("routines"), &c.name, rr).ok());
+        let facts = Facts {
+            secrets: self.secrets,
+            gd: Some(self.gd),
+            main_character: self.main_character,
+            routine: routine.as_ref(),
+        };
+        let name = out.name(file);
+        out.findings.extend(findings::character(&c, &name, &facts));
         let mut notes = Vec::new();
         let mut area = None;
         let mut reach = None;

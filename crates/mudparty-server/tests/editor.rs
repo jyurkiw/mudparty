@@ -7,7 +7,7 @@ use std::path::Path;
 
 use mp_config::revision;
 use mp_silvermere::{StockChar, StockSilvermere};
-use mudparty_server::{EditInput, Saved, Server, compile_places};
+use mudparty_server::{EditInput, Level, Saved, Server, compile_places};
 use serde_json::json;
 
 const ERMIAS: &str = "# Ermias, by hand.
@@ -128,9 +128,11 @@ async fn a_change_is_checked_before_it_is_saved() {
         .unwrap();
     assert_eq!(c.problems, Vec::<String>::new());
     assert!(
-        c.warnings.iter().any(|w| w.contains("melee")),
+        c.findings
+            .iter()
+            .any(|f| f.level == Level::Warning && f.why.contains("melee")),
         "{:?}",
-        c.warnings
+        c.findings
     );
 
     // `autostart` reads, but does nothing now (#131).
@@ -142,9 +144,9 @@ autostart: true",
     let c = server.edit_check("Ermias", EditInput::Yaml(auto)).unwrap();
     assert_eq!(c.problems, Vec::<String>::new());
     assert!(
-        c.warnings.iter().any(|w| w.contains("autostart")),
+        c.findings.iter().any(|f| f.field == "autostart"),
         "{:?}",
-        c.warnings
+        c.findings
     );
     server.shutdown().await;
     sm.stop().await.unwrap();
@@ -317,7 +319,12 @@ async fn the_editor_s_messages_go_through_the_feed() {
         "edit_checked",
     )
     .await;
-    assert!(c["warnings"][0].as_str().unwrap().contains("melee"), "{c}");
+    let melee = c["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["level"] == "warning" && f["why"].as_str().unwrap().contains("melee"));
+    assert!(melee, "{c}");
     let typed = ERMIAS.replace("class: Warrior", "class: Warrior\nautostart: true");
     let s = ask(
         &mut ws,

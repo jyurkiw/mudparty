@@ -22,7 +22,7 @@
 //!   `since`, answered with a `history` message (`lines`: `seq`, `at`, `kind`, `text`);
 //! - the character editor (#110, design §16): `edit_open` (`name`) answered by `edit`
 //!   (`rev`, `config`, `yaml`, `comments`, `password_set`); `edit_check` (`name`, `yaml` or
-//!   `config`) by `edit_checked` (`problems`, `warnings`, `yaml`); `edit_save` (`name`,
+//!   `config`) by `edit_checked` (`problems`, `findings`, `yaml`); `edit_save` (`name`,
 //!   `rev` or none for a new file, `yaml` or `config`, `password`) by `edit_saved` (`rev`),
 //!   `edit_conflict` (`rev`, `yaml`), or `edit_checked` when refused; `edit_choices` by
 //!   `choices`.
