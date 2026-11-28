@@ -465,7 +465,9 @@ so a login after a crash keeps the original from before. On an orderly logoff, b
 so a template comes back as `full custom`, a known limit) and forgets it. If PROFILE never
 answers, the bot sets its own and saves nothing. A seated or unattended character's
 statline is never touched. A character whose statline is `Off` gets no prompt at all from
-silvermere, so a bot can't finish logging it in yet.
+silvermere; the login takes the room after `E` for the game (*§6.2*, #50, #136), so the
+bot saves `Off`, sets its own, and puts `Off` back on logoff. An empty row (a custom
+statline whose text is lost) is saved as nothing.
 
 ### 6.2 Auto login
 

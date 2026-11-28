@@ -257,3 +257,28 @@ async fn a_custom_statline_whose_text_was_lost_is_replaced_and_not_kept() {
     until(&mut rx, offline).await;
     sm.stop().await.unwrap();
 }
+
+// A statline of `Off` prints no prompt at all (#50). The room after `E` is the game, so the
+// bot logs in, saves `Off`, sets its own, and puts `Off` back when it logs off.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_character_with_its_statline_off_logs_in_and_gets_it_back() {
+    let sm = Silvermere::start(&[Player::new("Aldric", "aldric1")])
+        .await
+        .unwrap();
+    assert_eq!(
+        by_hand(sm.telnet_addr(), &["set statline off"]).await,
+        "Off"
+    );
+    let store = Arc::new(Memory::default());
+    let (h, mut rx) = start(spec(sm.telnet_addr(), store.clone()));
+    until(&mut rx, |r| *r == Report::State(SessionState::InGame)).await;
+    until(&mut rx, |r| matches!(r, Report::Vitals(_))).await;
+    assert_eq!(store.saved("Aldric").as_deref(), Some("Off"));
+    h.send(Command::Logoff);
+    let seen = until(&mut rx, offline).await;
+    let lines = sent(&seen);
+    let restore = lines.iter().position(|l| l == "set statline off");
+    let quit = lines.iter().position(|l| l == "quit");
+    assert!(restore.is_some() && restore < quit, "{lines:?}");
+    sm.stop().await.unwrap();
+}
