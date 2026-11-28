@@ -1,5 +1,6 @@
-//! `mudparty-server check <file>` (#66, design §14.9): a character, routine or places local
-//! file printed as the server reads it, and what would stop it, by file and field.
+//! `mudparty-server check <file>` (#66, design §14.9): a character, routine, party (#132)
+//! or places local file printed as the server reads it, and what would stop it, by file and
+//! field.
 //!
 //! - **Printed:** defaults filled in, a routine's parameters filled in, every place resolved
 //!   to its room as the long form `{ room: 1/2150, name: "Newhaven, Arena" }`. A character's
@@ -13,6 +14,8 @@
 //!   rule, so can a shop for each item; with a circuit, each lair and the room the bot waits
 //!   in for it (#67), whose respawn time is printed as the server takes it.
 //! - **Renumbered:** a room by number whose `name` isn't the world's any more.
+//! - **A party** (*§17.4*): its file named after it, every member with a character file, its
+//!   leader a member, and no member in an earlier party (by file name) first.
 //!
 //! The game data is opened as the server opens it, imported from `silvermere.db` first when
 //! `gamedata/` hasn't it yet.
@@ -22,14 +25,15 @@ use std::path::Path;
 
 use anyhow::Context;
 use mp_config::{
-    CharacterConfig, ConfigError, Place, Routine, RoutineRef, RuleSpec, character_from_text,
-    load_routine, load_server,
+    CharacterConfig, ConfigError, PartyFile, Place, Routine, RoutineRef, RuleSpec,
+    character_from_text, load_routine, load_server,
 };
 use mp_data::GameData;
 use mp_data::places::{Local, Places};
 use mp_engine::RouteRules;
 
-use crate::{circuit_lairs, data_rules, open_gamedata, place};
+use crate::parties::party_problems;
+use crate::{circuit_lairs, data_rules, in_parties, open_gamedata, place};
 
 /// What `check` makes of a file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,18 +87,20 @@ pub fn check_text(
         Kind::Local => world.local(&mut out, file, text),
         Kind::Routine => world.routine_file(&mut out, file),
         Kind::Character => world.character(&mut out, file, text),
+        Kind::Party => party(&mut out, root, file, text),
     };
     Ok(out.done(printed))
 }
 
 enum Kind {
     Character,
+    Party,
     Routine,
     Local,
 }
 
 /// What a file is: a places local file by its name or its `area:`, a routine by its `do:`,
-/// else a character's.
+/// a party's by its folder or its `members:`, else a character's.
 fn kind(file: &Path, text: &str) -> Kind {
     let named_local = file
         .file_name()
@@ -105,9 +111,31 @@ fn kind(file: &Path, text: &str) -> Kind {
         Kind::Local
     } else if v.get("do").is_some() {
         Kind::Routine
+    } else if in_parties(file) || v.get("members").is_some() {
+        Kind::Party
     } else {
         Kind::Character
     }
+}
+
+/// A party's file, printed as it reads, with what's wrong with it beside the others.
+fn party(out: &mut Problems, root: &Path, file: &Path, text: &str) -> String {
+    let p = match PartyFile::from_yaml(text) {
+        Ok(p) => p,
+        Err(e) => {
+            out.config(file, &e);
+            return String::new();
+        }
+    };
+    let printed = p.to_yaml();
+    let stem = file
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    for why in party_problems(root, stem, p) {
+        out.add(file, "", &why);
+    }
+    printed
 }
 
 /// The problems found, by file and field.

@@ -1,10 +1,11 @@
 //! mudparty's configuration (design §7): the server's `mudparty.toml`, each character's
-//! YAML, and `secrets.yaml`. Every file is checked when read, and an error names the file
+//! YAML, each party's (§17.4), and `secrets.yaml`. Every file is checked when read, and an error names the file
 //! and the field.
 
 mod character;
 mod error;
 mod files;
+mod party;
 mod place;
 mod routine;
 pub mod schema;
@@ -19,6 +20,7 @@ pub use character::{
 };
 pub use error::ConfigError;
 pub use files::{Loaded, Secrets, character_from_text, load_character, load_server, revision};
+pub use party::{PartyFile, load_party, party_file_name};
 pub use place::Place;
 pub use routine::{
     Avoid, CampRule, CircuitRule, GearRule, Pick, RestRule, Routine, RoutineRef, RuleSpec,

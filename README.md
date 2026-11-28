@@ -45,6 +45,8 @@ The server keeps everything in one folder, the *data root*:
     <Name>.yaml          one file per character, named after it
   routines/
     <name>.yaml          what a solo bot does, shared between characters
+  parties/
+    <file>.yaml          a party: its members and leader (the Characters page writes these)
   places/
     <area>.yaml          the compiled room files (places compile)
     <area>.local.yaml    your own names for rooms
@@ -55,8 +57,8 @@ The server keeps everything in one folder, the *data root*:
     <Name>/              each bot's wire, transcript, decisions and events
 ```
 
-You write `mudparty.toml`, `secrets.yaml` and the character files. The server makes the
-rest.
+You write `mudparty.toml`, `secrets.yaml` and the character files. The Characters page
+writes the party files, and the server makes the rest.
 
 ## `mudparty.toml`
 
@@ -510,6 +512,38 @@ was: a file that doesn't read or has a problem, a character played in MudPlay, o
 that couldn't log in again (no `login`, or no password in `secrets.yaml`). Applying a file
 to a running bot without a logoff is [#94](https://github.com/jyurkiw/mudparty/issues/94).
 
+## Party files
+
+A party is a file in `parties/`, named after it: `Arena crew` is `parties/arena-crew.yaml`.
+
+```yaml
+schema: 1
+name: Arena crew
+leader: Grond          # optional: the first member leads when it's left out
+members: [Grond, Braven, Tzarst]
+```
+
+- **`name`**: 1 to 30 letters, digits, spaces, `-` or `_`. Two names that make the same
+  file name can't both be parties.
+- **`members`**: character files, in order. A character is in one party at most: one listed
+  in two stays in the first by file name.
+- **`leader`**: a member. The others join its party in the game when they log in. For a
+  member, this takes the place of its own file's `party.leader`. The members may send one
+  another @ commands, so the leader invites them and they can ask it to wait while they
+  rest, whatever their own `remote.allow` says. The leader may be the main character,
+  played in MudPlay.
+
+The server watches `parties/`, so a file edited by hand shows at once. It's the page's
+file, though: the page writes it whole, and a comment in it is lost then. For a member in
+play, a change takes effect at its next login, or on the card's reload button (↻).
+
+Logging in a whole party logs in the leader first, then the others in order, a second
+apart, passing over any it can't log in (the main character, one with no password).
+Logging it out logs out the leader last. Until the Characters page shows parties
+([#133](https://github.com/jyurkiw/mudparty/issues/133)), the feed's party orders do this,
+as section 17.6 of [the design](design/architecture.md) lists them. The money settings
+([#97](https://github.com/jyurkiw/mudparty/issues/97)) come later, in the same file.
+
 ## Places
 
 `mudparty-server places compile` writes `places/<area>.yaml` from the silvermere database
@@ -541,7 +575,8 @@ has the rest.
 ## Writing the files by hand
 
 **Schemas.** `schemas/` holds a JSON Schema for each file you write in YAML:
-`character.schema.json`, `routine.schema.json` and `places-local.schema.json`. With them an
+`character.schema.json`, `routine.schema.json`, `party.schema.json` and
+`places-local.schema.json`. With them an
 editor that has a YAML extension (VS Code's Red Hat YAML, for one) completes keys, shows
 each setting's description, and marks mistakes as you type. Point a file to its schema with
 a first line such as `# yaml-language-server: $schema=../schemas/routine.schema.json`, or
@@ -551,6 +586,7 @@ point whole folders to them in the editor's settings:
 "yaml.schemas": {
   "E:/Repos/mudparty/schemas/character.schema.json": "characters/*.yaml",
   "E:/Repos/mudparty/schemas/routine.schema.json": "routines/*.yaml",
+  "E:/Repos/mudparty/schemas/party.schema.json": "parties/*.yaml",
   "E:/Repos/mudparty/schemas/places-local.schema.json": "places/*.local.yaml"
 }
 ```
@@ -560,8 +596,8 @@ run. A schema checks how a file is written. What it means is checked when it's r
 against the world by `check`.
 
 **`check`.** `mudparty-server check <file> [--level <n>] [--root <data root>]` reads a
-character's, a routine's or a places local file as the server would, and prints it with
-everything filled in:
+character's, a routine's, a party's or a places local file as the server would, and prints
+it with everything filled in:
 
 - every setting, defaults too;
 - a routine's parameters;
@@ -584,6 +620,10 @@ It checks three things:
 - **Level exits.** With `--level`, a walk through a level exit that won't let the character
   through counts as no walk. Without it, the game decides on the way.
 - **Rooms by number** whose names have changed.
+
+For a party's file, it checks that the file is named after the party, that every member has
+a character file, that the leader is a member, and that no member is in an earlier party
+first.
 
 `check` opens the game data as the server does, importing it from `silvermere.db` first if
 `gamedata/` hasn't got it yet.

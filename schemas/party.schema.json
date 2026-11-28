@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One party's file.",
+  "properties": {
+    "leader": {
+      "description": "The member the others follow in the game. Left out, it's the first member.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "members": {
+      "default": [],
+      "description": "Character names, in order. A character is in one party at most.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "name": {
+      "description": "The party's name as typed: 1 to 30 letters, digits, spaces, `-` or `_`. The file is\nnamed after it: `Arena crew` is `arena-crew.yaml`.",
+      "type": "string"
+    },
+    "schema": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema",
+    "name"
+  ],
+  "title": "mudparty party file",
+  "type": "object"
+}

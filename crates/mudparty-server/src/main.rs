@@ -6,8 +6,8 @@
 //! compiled room files into `places/` (design §14.4) and exits.
 //!
 //! `mudparty-server check <file> [--level <n>] [--root <data root>]`: prints a character,
-//! routine or places local file as the server reads it, and what would stop it (design
-//! §14.9); exits 1 when something would.
+//! routine, party or places local file as the server reads it, and what would stop it
+//! (design §14.9, §17.4); exits 1 when something would.
 //!
 //! `mudparty-server schema [--out <folder>]`: writes the JSON Schemas for the files written
 //! by hand, into `schemas/` under the data root unless told where (design §14.9).

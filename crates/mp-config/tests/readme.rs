@@ -1,9 +1,10 @@
 //! The README's example files read as they say: every `toml` block is a whole
 //! `mudparty.toml`, and every `yaml` block a character file (`schema:`), a
-//! `secrets.yaml` (`accounts:`), a places local file (`area:`) or a routine file (`do:`).
+//! `secrets.yaml` (`accounts:`), a places local file (`area:`), a routine file (`do:`) or a
+//! party file (`members:`).
 //! An example that drifts from the loaders fails here.
 
-use mp_config::{CharacterConfig, RoutineRef, Secrets, ServerConfig, load_routine};
+use mp_config::{CharacterConfig, PartyFile, RoutineRef, Secrets, ServerConfig, load_routine};
 
 /// The README's fenced blocks in `lang`, in order.
 fn blocks(lang: &str) -> Vec<String> {
@@ -55,6 +56,10 @@ fn every_yaml_file_in_the_readme_reads() {
                 with: Default::default(),
             };
             load_routine(dir.path(), "Example", &named)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        } else if b.lines().any(|l| l.starts_with("members:")) {
+            PartyFile::from_yaml(&b)
                 .map(|_| ())
                 .map_err(|e| e.to_string())
         } else {

@@ -44,6 +44,8 @@ pub struct Card {
     pub automation: CardAutomation,
     /// Where joining the leader's party stands.
     pub party: Option<String>,
+    /// The party file it's in, by file name without `.yaml` (#132, design §17.4).
+    pub party_file: Option<String>,
     /// Why the bot last went offline.
     pub offline: Option<String>,
     /// The file was edited and doesn't read; the bot keeps its old config.
@@ -174,6 +176,7 @@ impl Card {
             tier: None,
             automation: c.automation.into(),
             party: None,
+            party_file: None,
             offline: None,
             config_error: None,
             events: VecDeque::new(),
