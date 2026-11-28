@@ -26,7 +26,9 @@ pub struct CharacterConfig {
     /// The class, checked against game data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub class: Option<String>,
-    /// Start as a headless bot when the server starts.
+    /// No longer used (#131, design §17.3): characters log in from the Characters page.
+    /// Still read, so files written before keep loading; the editor's validator warns
+    /// about it.
     #[serde(default)]
     pub autostart: bool,
     /// How a bot logs in; the main character logs in through MudPlay and has none.

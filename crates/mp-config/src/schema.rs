@@ -12,6 +12,7 @@ use schemars::{Schema, json_schema, schema_for};
 use serde_json::Value;
 
 use crate::character::CharacterConfig;
+use crate::party::PartyFile;
 use crate::routine::Body;
 
 /// `${name}`: a routine's parameter, which may stand where any value goes.
@@ -91,6 +92,11 @@ pub fn character() -> Value {
     schema_for!(CharacterConfig).to_value()
 }
 
+/// A party's file, `parties/<file>.yaml` (#132).
+pub fn party() -> Value {
+    schema_for!(PartyFile).to_value()
+}
+
 /// A routine's file, `routines/<name>.yaml`.
 pub fn routine() -> Value {
     schema_for!(Body).to_value()
@@ -105,6 +111,7 @@ pub fn places_local() -> Value {
 pub fn all() -> Vec<(&'static str, Value)> {
     vec![
         ("character.schema.json", character()),
+        ("party.schema.json", party()),
         ("routine.schema.json", routine()),
         ("places-local.schema.json", places_local()),
     ]

@@ -1122,7 +1122,7 @@
     },
     "autostart": {
       "default": false,
-      "description": "Start as a headless bot when the server starts.",
+      "description": "No longer used (#131, design §17.3): characters log in from the Characters page.\nStill read, so files written before keep loading; the editor's validator warns\nabout it.",
       "type": "boolean"
     },
     "class": {

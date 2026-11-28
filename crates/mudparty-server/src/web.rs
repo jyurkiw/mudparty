@@ -1,7 +1,8 @@
 //! The web page (design §4.2, §6.8): `GET /` serves one static page, and `/ws/ui` feeds it.
 //!
 //! The feed, as JSON text frames `{ "v": 1, "type": ..., ... }`:
-//! - server → page `party`: every card (`members`, the main character first) and the
+//! - server → page `party`: every card (`members`, the main character first), the party
+//!   files (`parties`: `name`, `file`, `leader`, `members`, `problems`; #132) and the
 //!   running bots, on connecting and then on each change, at most four a second;
 //! - page → server `order`: `{ "name": <character>, "order": <what>, ... }`, where `order`
 //!   is `start`, `stop`, `toggle` (`switch`, `on`), `command` (`text`), `kill` (`target`),
@@ -9,6 +10,10 @@
 //!   places), `pause`, `resume`, `refresh`, `capture` (`id`, `line`) or `reload` (read the
 //!   file again, restarting a running bot on it; #94). See [`Order`]. For a character
 //!   played in MudPlay, `command` injects, as `inject` (`text`) does;
+//! - page → server `order` for a party (#132, design §17.6), naming a party by its file:
+//!   `party_new` (`name`), `party_rename` (`party`, `name`), `party_delete` (`party`),
+//!   `party_move` (`character`, `party` or `null`), `party_leader` (`party`, `character`),
+//!   `party_login` and `party_logout` (`party`). See [`PartyOrder`];
 //! - server → page `result`: the answer to each order, `ok` and a `message`, with `order`
 //!   naming the order it answers;
 //! - server → page `captured`: a command's output for a `capture` order (`id`, `line`,
@@ -37,7 +42,7 @@ use axum::routing::get;
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
-use crate::{BotEvent, EditInput, Order, Saved, Server};
+use crate::{BotEvent, EditInput, Order, PartyOrder, Saved, Server};
 use mp_engine::Report;
 use tokio::sync::broadcast::error::RecvError;
 
@@ -72,6 +77,7 @@ fn party(server: &Server) -> String {
         "v": 1,
         "type": "party",
         "members": server.party(),
+        "parties": server.parties(),
         "server": { "running": server.running() },
     })
     .to_string()
@@ -226,9 +232,19 @@ fn handle(server: &Arc<Server>, text: &str) -> Value {
     }
     // The result names the order it answers, so the page can put it on the right control.
     let kind = msg.get("order").cloned().unwrap_or(Value::Null);
-    let mut answer = match serde_json::from_value::<Order>(Value::Object(msg)) {
-        Ok(order) => result(&name, server.order(&name, order)),
-        Err(e) => result(&name, Err(format!("not an order: {e}"))),
+    let party = kind.as_str().is_some_and(|k| k.starts_with("party_"));
+    let mut answer = if party {
+        // A party order's `name` is a new party's name, not a character's.
+        msg.insert("name".into(), json!(name));
+        match serde_json::from_value::<PartyOrder>(Value::Object(msg)) {
+            Ok(order) => result(&name, server.party_order(order)),
+            Err(e) => result(&name, Err(format!("not an order: {e}"))),
+        }
+    } else {
+        match serde_json::from_value::<Order>(Value::Object(msg)) {
+            Ok(order) => result(&name, server.order(&name, order)),
+            Err(e) => result(&name, Err(format!("not an order: {e}"))),
+        }
     };
     answer["order"] = kind;
     answer

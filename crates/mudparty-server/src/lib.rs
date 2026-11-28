@@ -8,6 +8,7 @@
 pub mod check;
 pub mod editor;
 pub mod history;
+mod parties;
 pub mod proxy;
 pub mod view;
 pub mod web;
@@ -43,6 +44,7 @@ use view::Card;
 
 pub use check::{Checked, check, check_text};
 pub use editor::{Choices, EditChecked, EditInput, Opened, Saved};
+pub use parties::{PartyOrder, PartyView};
 
 /// Waits before each reconnect of a lost link; the last one repeats (design §6.2).
 const RECONNECT: [u64; 4] = [5, 10, 30, 60];
@@ -195,7 +197,11 @@ pub struct Server {
     hp: Mutex<BTreeMap<String, AllyHp>>,
     /// The party as the web page shows it, by name.
     cards: Mutex<BTreeMap<String, Card>>,
-    /// Counts changes to `cards`, for the page's feed.
+    /// The party files (#132), as last read from `parties/`.
+    parties: Mutex<Vec<PartyView>>,
+    /// Held while a party order writes, so two orders don't interleave their writes.
+    party_writes: Mutex<()>,
+    /// Counts changes to `cards` and `parties`, for the page's feed.
     changed: watch::Sender<u64>,
     /// Each character's text history (the card's History modal), newest last.
     texts: Mutex<HashMap<String, VecDeque<TextLine>>>,
@@ -209,7 +215,7 @@ pub struct Server {
 
 impl Server {
     /// Starts a server on the data root `root`: reads `mudparty.toml` and `secrets.yaml`,
-    /// opens `logs/server.jsonl`, and watches `characters/`. It logs nobody in: the user
+    /// opens `logs/server.jsonl`, and watches `characters/` and `parties/`. It logs nobody in: the user
     /// does, from the Characters page (#131).
     pub async fn start(root: &Path) -> anyhow::Result<Arc<Self>> {
         let config = load_server(&root.join("mudparty.toml"))?.value;
@@ -232,6 +238,8 @@ impl Server {
         .context("opening logs/server.jsonl")?;
         let characters = root.join("characters");
         std::fs::create_dir_all(&characters)?;
+        let parties = root.join("parties");
+        std::fs::create_dir_all(&parties)?;
         let (history, history_error) = match History::open(&root.join("mudparty.sqlite")) {
             Ok(h) => (Some(Arc::new(h)), None),
             Err(e) => (None, Some(e.to_string())),
@@ -256,6 +264,8 @@ impl Server {
             runs: AtomicU64::new(0),
             hp: Mutex::new(BTreeMap::new()),
             cards: Mutex::new(BTreeMap::new()),
+            parties: Mutex::new(Vec::new()),
+            party_writes: Mutex::new(()),
             changed: watch::Sender::new(0),
             texts: Mutex::new(HashMap::new()),
             text_seq: AtomicU64::new(0),
@@ -268,7 +278,7 @@ impl Server {
         }
         server.record("start", json!({"root": root.display().to_string()}));
         server.open_gamedata();
-        server.watch(&characters)?;
+        server.watch(&characters, &parties)?;
         let mut names: Vec<String> = std::fs::read_dir(&characters)?
             .filter_map(|e| e.ok())
             .filter_map(|e| {
@@ -288,6 +298,7 @@ impl Server {
                 server.record("autostart_ignored", json!({"character": name}));
             }
         }
+        server.refresh_parties();
         Ok(server)
     }
 
@@ -850,6 +861,8 @@ impl Server {
 
     /// What a session for `c` runs on.
     fn spec_for(&self, c: &CharacterConfig, rev: &str, login: LoginSettings) -> SessionSpec {
+        // A member of a party file follows its leader (#132).
+        let c = &self.with_party(c);
         SessionSpec {
             name: c.name.clone(),
             game: self.game(),
@@ -1069,20 +1082,23 @@ impl Server {
         ended
     }
 
-    /// Watches `characters/` and hands each edited file to [`Server::reload`].
-    fn watch(self: &Arc<Self>, dir: &Path) -> anyhow::Result<()> {
+    /// Watches `characters/`, handing each edited file to [`Server::reload`], and
+    /// `parties/`, reading the parties again on any change there, a removal too (#132).
+    fn watch(self: &Arc<Self>, dir: &Path, parties: &Path) -> anyhow::Result<()> {
         let (tx, mut rx) = mpsc::unbounded_channel::<PathBuf>();
         let mut watcher =
             notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-                if let Ok(event) = res
-                    && (event.kind.is_modify() || event.kind.is_create())
-                {
+                if let Ok(event) = res {
+                    let edit = event.kind.is_modify() || event.kind.is_create();
                     for p in event.paths {
-                        let _ = tx.send(p);
+                        if edit || (in_parties(&p) && event.kind.is_remove()) {
+                            let _ = tx.send(p);
+                        }
                     }
                 }
             })?;
         watcher.watch(dir, RecursiveMode::NonRecursive)?;
+        watcher.watch(parties, RecursiveMode::NonRecursive)?;
         *self.watcher.lock().expect("watcher lock") = Some(watcher);
         let me = Arc::downgrade(self);
         tokio::spawn(async move {
@@ -1101,9 +1117,11 @@ impl Server {
                     }
                 }
                 let Some(me) = me.upgrade() else { break };
-                for path in changed {
+                for path in changed.into_iter().filter(|p| !in_parties(p)) {
                     me.reload(&path);
                 }
+                // A party's members are named by character files, so either may change it.
+                me.refresh_parties();
             }
         });
         Ok(())
@@ -1255,6 +1273,13 @@ pub fn write_schemas(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
 }
 
 /// `1/2141` as `(1, 2141)`.
+/// A file in `parties/` (#132), as the watcher names it.
+pub(crate) fn in_parties(path: &Path) -> bool {
+    path.parent()
+        .and_then(|d| d.file_name())
+        .is_some_and(|d| d == "parties")
+}
+
 fn room_key(text: &str) -> Option<(u32, u32)> {
     let (map, room) = text.trim().split_once('/')?;
     Some((map.trim().parse().ok()?, room.trim().parse().ok()?))

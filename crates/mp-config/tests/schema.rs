@@ -42,6 +42,8 @@ fn every_readme_example_meets_its_schema() {
             schema::places_local()
         } else if b.lines().any(|l| l.starts_with("do:")) {
             schema::routine()
+        } else if b.lines().any(|l| l.starts_with("members:")) {
+            schema::party()
         } else {
             schema::character()
         };

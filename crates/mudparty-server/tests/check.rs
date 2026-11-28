@@ -288,3 +288,48 @@ fn a_spell_the_game_data_hasn_t_is_said() {
         c.text
     );
 }
+
+// A party's file (#132, design §17.4): its name and file name, members with no file, a
+// leader who isn't a member, and characters in an earlier party first.
+#[test]
+fn a_party_file_is_checked_against_the_characters_and_other_parties() {
+    let dir = root(ARENA, ERMIAS);
+    let r = dir.path();
+    fs::create_dir_all(r.join("parties")).unwrap();
+    fs::write(
+        r.join("parties/arena-crew.yaml"),
+        "schema: 1\nname: Arena crew\nmembers: [Ermias]\n",
+    )
+    .unwrap();
+    let fine = run(r, "parties/arena-crew.yaml", None);
+    assert!(fine.problems.is_empty(), "{:?}", fine.problems);
+    assert!(fine.text.contains("name: Arena crew"), "{}", fine.text);
+    fs::write(
+        r.join("parties/b-team.yaml"),
+        "schema: 1\nname: Second team\nleader: Mira\nmembers: [Ermias, Ghost]\n",
+    )
+    .unwrap();
+    let c = run(r, "parties/b-team.yaml", None);
+    for want in [
+        "second-team.yaml",
+        "Ghost has no character file",
+        "Mira, isn't a member",
+        "Ermias is in Arena crew first",
+    ] {
+        assert!(
+            c.problems
+                .iter()
+                .any(|p| p.starts_with("parties/b-team.yaml: ") && p.contains(want)),
+            "{want}: {:?}",
+            c.problems
+        );
+    }
+    fs::write(
+        r.join("parties/broken.yaml"),
+        "schema: 1\nname: A\nbanker: Ermias\n",
+    )
+    .unwrap();
+    let c = run(r, "parties/broken.yaml", None);
+    assert_eq!(c.problems.len(), 1, "{:?}", c.problems);
+    assert!(c.problems[0].contains("banker"), "{:?}", c.problems);
+}

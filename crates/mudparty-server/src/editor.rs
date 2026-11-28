@@ -158,7 +158,7 @@ fn warnings(c: &CharacterConfig, file: &str) -> Vec<String> {
 
 /// Writes `text` to `path` beside it first, then renamed into place, so a reader (the
 /// server's watcher) never sees half of it.
-fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())

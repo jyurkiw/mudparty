@@ -2688,6 +2688,7 @@ members: [Grond, Braven, Tzarst]
   - A character in two parties stays in the first by file name, and the others say so.
 - **`leader`** is a member's name. Left out, it's the first member.
   - Members log in to join the leader's party in the game. For a member, the party file's leader takes the place of the character file's `party.leader`; for a character in no party, `party.leader` works as now.
+  - The members may send one another @ commands, as if each were on the others' `remote.allow`: a bot invites only those it allows (*§6.5*), so without it a leader would never invite its members, and a member couldn't ask it to wait while it rests (#132).
   - The leader may be the main character, a member played in MudPlay.
 - **Who writes them**: the page writes party files whole, atomically (written beside the file, then renamed, as the editor saves), so comments in one are lost. They're the page's files, though one written by hand reads the same.
   - The server watches `parties/` as it watches `characters/`, so a hand edit shows at once.
@@ -2738,7 +2739,7 @@ The rows are dragged by the whole row.
 
   Every drop is saved at once. Dragging works with a mouse. A touch screen has no HTML drag and drop, so each row also has a **Move to…** menu, which does the same and works from the keyboard.
 - **The leader** is marked ★. Pressing the ★ space of another member makes it the leader.
-- **Log in party** logs in every member that isn't in play: the leader first, then the others in order, a moment apart, so the members find the leader in the game to join.
+- **Log in party** logs in every member that isn't in play: the leader first, then the others in order, a second apart, so the members find the leader in the game to join.
   - A leader played in MudPlay isn't logged in. The members join when it's there, as party join already waits and asks again (*§6.5*).
 - **Log out party** logs out every member the server runs, the leader last.
 - **A member in play when it changes party**: what's changed is the file, and the game party isn't touched while it plays. The row says `joins <leader> at its next login`, and ↻ (reload, #94) restarts it on the change.
@@ -2746,13 +2747,13 @@ The rows are dragged by the whole row.
 ### 17.6 The server's side
 
 **The feed:**
-- The page's `state` message carries the parties, `parties: [{ name, file, leader, members, problems }]`.
+- The page's `party` message carries the parties, `parties: [{ name, file, leader, members, problems }]`, by file name. `leader` is who leads: the named leader if it's a member, else the first member.
 - Each card gains:
   - `can_log_in`: a login, and a password set;
   - `party_file`: the party it's in, if any (#132);
   - `in_play`: whether Status shows it. That's a session, or the main character, or offline for any reason but an orderly logoff (or the server going) and not dismissed yet.
 
-**New orders on the feed** (`v: 1`), each answered with `result`, its `order` named as for reload:
+**New orders on the feed** (`v: 1`), each answered with `result`, its `order` named as for reload. A party is named by its file, without `.yaml` (`arena-crew`), and `party_new`'s `name` is the message's own:
 
 | Order | What it does |
 |---|---|
