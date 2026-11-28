@@ -11,9 +11,9 @@ use mp_engine::{
     Command, LoginSettings, Report, SessionHandle, SessionSpec, SessionState, StatlineStore, spawn,
 };
 use mp_parse::{Event, Item};
-use mp_silvermere::{Player, RawClient, Silvermere, WAIT};
+use mp_silvermere::{Player, RawClient, Silvermere, StockChar, StockSilvermere, WAIT};
 use tokio::sync::mpsc;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 
 const BOT: &str = "[HP=%h/%H,MA=%m/%M]:%r";
 
@@ -216,5 +216,44 @@ async fn after_a_crash_the_saved_original_is_kept_and_restored_later() {
         "{seen:?}"
     );
     assert_eq!(by_hand(sm.telnet_addr(), &[]).await, "On");
+    sm.stop().await.unwrap();
+}
+
+// silvermere keeps a custom statline's text in the account's kept profile and loses it on a
+// restart, leaving the character in custom mode with no text: its prompt is empty (#136).
+// The login knows the game by the room after `E`, PROFILE's empty row is no statline to
+// keep, and the bot's own statline brings the prompt back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_custom_statline_whose_text_was_lost_is_replaced_and_not_kept() {
+    let sm = StockSilvermere::start(&[StockChar::new("Aldric", "Warrior")], false)
+        .await
+        .unwrap();
+    by_hand(sm.telnet_addr(), &["set statline full custom [Mine=%h]:"]).await;
+    // What a restart does to it.
+    sm.on_world(|w| {
+        for p in w.profiles.values_mut() {
+            p.statfmt.clear();
+        }
+    })
+    .await;
+    let store = Arc::new(Memory::default());
+    let spec = spec(sm.telnet_addr(), store.clone());
+    let step_timeout = spec.login.step_timeout;
+    let (h, mut rx) = start(spec);
+    until(&mut rx, |r| *r == Report::State(SessionState::InGame)).await;
+    let asked = Instant::now();
+    until(
+        &mut rx,
+        |r| matches!(r, Report::Sent(l) if l.starts_with("set statline full custom")),
+    )
+    .await;
+    assert!(
+        asked.elapsed() < step_timeout,
+        "set on PROFILE's answer, not after its timeout"
+    );
+    until(&mut rx, |r| matches!(r, Report::Vitals(_))).await;
+    assert_eq!(store.saved("Aldric"), None, "an empty statline isn't kept");
+    h.send(Command::Logoff);
+    until(&mut rx, offline).await;
     sm.stop().await.unwrap();
 }

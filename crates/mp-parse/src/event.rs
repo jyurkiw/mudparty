@@ -396,7 +396,10 @@ pub enum Event {
         room: u32,
     },
     /// PROFILE's `Statusline:` row: `On`, `Full`, `Off`, or the custom template itself.
+    /// Empty for a custom statline with no text, as silvermere leaves one after a restart
+    /// (#136).
     ProfileStatline {
+        #[serde(default)]
         mode: String,
     },
     /// The `exp` command's line.

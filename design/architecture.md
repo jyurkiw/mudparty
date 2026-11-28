@@ -478,7 +478,15 @@ dialogue (`bin/silvermere/tests/login_e2e.rs`, `docs/auth.md`):
 | `Password:` | the password from `secrets.yaml` |
 | `Make your selection (X to exit):` | `M` |
 | `[MAJORMUD]:` | `E` |
-| the statline prompt | done: set the statline, then the party join (*§6.5*) |
+| the statline prompt, or the room's `Obvious exits:` line | done: set the statline, then the party join (*§6.5*) |
+
+- **The room counts as the game** (#136): the prompt is known only by its shape (the
+  bot's own statline, or silvermere's defaults), and the character's statline may be in
+  another shape, or empty. silvermere keeps a custom statline's text in the account's kept
+  profile and loses it on a restart, so a character left in custom mode (a bot whose link
+  dropped before it could put the character's own statline back) comes back with no prompt
+  at all. PROFILE then shows an empty `Statusline:` row, which is no statline to save as
+  the character's own; the bot sets its statline at once, and the prompt comes back.
 
 - **The account is already logged on** (`docs/auth.md`): after the right password,
   silvermere prints `This account is already logged on.` and
