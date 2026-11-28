@@ -918,8 +918,11 @@ impl Server {
 
     /// What a session for `c` runs on.
     fn spec_for(&self, c: &CharacterConfig, rev: &str, login: LoginSettings) -> SessionSpec {
-        // A member of a party file follows its leader (#132).
+        // A member of a party file follows its leader (#132), and its card says whom (#133).
         let c = &self.with_party(c);
+        let party = party_for(c);
+        let leader = party.as_ref().map(|p| p.leader.clone());
+        self.card(&c.name, |card| card.session_leader = leader);
         SessionSpec {
             name: c.name.clone(),
             game: self.game(),
@@ -932,7 +935,7 @@ impl Server {
             log_rolls: log_rolls(&self.config.logging),
             combat: self.combat_for(c),
             pacing: Default::default(),
-            party: party_for(c),
+            party,
             rest: rest_for(c),
             remote: Some(RemoteSettings {
                 name: c.name.clone(),

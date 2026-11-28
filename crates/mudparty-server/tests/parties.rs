@@ -465,6 +465,33 @@ async fn a_party_logs_in_and_the_members_join_its_leader() {
     )
     .await;
     assert!(card(&server, "Ermias").in_play && card(&server, "Kaelen").in_play);
+    // Each card says whom its session joined, and whom it would join at its next login
+    // (#133): moved while it plays, it takes the change only then.
+    let k = card(&server, "Kaelen");
+    assert_eq!(
+        (k.session_leader.as_deref(), k.next_leader.as_deref()),
+        (Some("Ermias"), Some("Ermias"))
+    );
+    let e = card(&server, "Ermias");
+    assert_eq!(
+        (e.session_leader.as_deref(), e.next_leader.as_deref()),
+        (None, None)
+    );
+    order(
+        &server,
+        json!({"order": "party_move", "character": "Kaelen", "party": null}),
+    )
+    .unwrap();
+    let k = card(&server, "Kaelen");
+    assert_eq!(
+        (k.session_leader.as_deref(), k.next_leader.as_deref()),
+        (Some("Ermias"), None)
+    );
+    order(
+        &server,
+        json!({"order": "party_move", "character": "Kaelen", "party": "arena-crew"}),
+    )
+    .unwrap();
     // Once everyone is in, there's nobody left to log in.
     assert!(
         order(
