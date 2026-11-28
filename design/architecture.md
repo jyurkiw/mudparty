@@ -465,7 +465,9 @@ so a login after a crash keeps the original from before. On an orderly logoff, b
 so a template comes back as `full custom`, a known limit) and forgets it. If PROFILE never
 answers, the bot sets its own and saves nothing. A seated or unattended character's
 statline is never touched. A character whose statline is `Off` gets no prompt at all from
-silvermere, so a bot can't finish logging it in yet.
+silvermere; the login takes the room after `E` for the game (*§6.2*, #50, #136), so the
+bot saves `Off`, sets its own, and puts `Off` back on logoff. An empty row (a custom
+statline whose text is lost) is saved as nothing.
 
 ### 6.2 Auto login
 
@@ -478,7 +480,15 @@ dialogue (`bin/silvermere/tests/login_e2e.rs`, `docs/auth.md`):
 | `Password:` | the password from `secrets.yaml` |
 | `Make your selection (X to exit):` | `M` |
 | `[MAJORMUD]:` | `E` |
-| the statline prompt | done: set the statline, then the party join (*§6.5*) |
+| the statline prompt, or the room's `Obvious exits:` line | done: set the statline, then the party join (*§6.5*) |
+
+- **The room counts as the game** (#136): the prompt is known only by its shape (the
+  bot's own statline, or silvermere's defaults), and the character's statline may be in
+  another shape, or empty. silvermere keeps a custom statline's text in the account's kept
+  profile and loses it on a restart, so a character left in custom mode (a bot whose link
+  dropped before it could put the character's own statline back) comes back with no prompt
+  at all. PROFILE then shows an empty `Statusline:` row, which is no statline to save as
+  the character's own; the bot sets its statline at once, and the prompt comes back.
 
 - **The account is already logged on** (`docs/auth.md`): after the right password,
   silvermere prints `This account is already logged on.` and

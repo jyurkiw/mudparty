@@ -355,7 +355,8 @@ login:
 ```
 
 A step's text may come in a finished line or in a line still waiting for an answer. The
-bot is in the game at the first prompt after the last step. The game's refusals (a wrong
+bot is in the game at the first prompt, or the room's `Obvious exits:` line, after the
+last step. The game's refusals (a wrong
 password, a locked account) stop the login as usual, and so does a second request for the
 name or the password once it's been sent.
 

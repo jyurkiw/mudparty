@@ -1110,6 +1110,9 @@ impl Runner {
         reader: &mut Reader,
         found: Option<&str>,
     ) -> std::io::Result<()> {
+        // An empty row is a custom statline with no text (silvermere loses the text on a
+        // restart, #136): no prompt at all, so nothing worth putting back.
+        let found = found.filter(|f| !f.trim().is_empty());
         let mine = self.spec.statline.clone();
         // silvermere keeps the first 60 characters of a template.
         let mine_cut: String = mine.chars().take(60).collect();

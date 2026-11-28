@@ -135,3 +135,18 @@ fn an_entry_with_no_keys_is_refused() {
         Patterns::from_toml("[[pattern]]\nevent = \"CombatOff\"\nkeys = []\nre = 'x'\n").is_err()
     );
 }
+
+// PROFILE's `Statusline:` row (#34), and the row a custom statline with no text gives: an
+// empty mode, which is no statline worth keeping (#136).
+#[test]
+fn profiles_statusline_row_reads_with_or_without_a_mode() {
+    let p = Patterns::builtin();
+    let mode = |m: &str| Some(Event::ProfileStatline { mode: m.into() });
+    assert_eq!(p.classify("Statusline:         Full"), mode("Full"));
+    assert_eq!(
+        p.classify("Statusline:          [HP=%h]:"),
+        mode(" [HP=%h]:")
+    );
+    assert_eq!(p.classify("Statusline:         "), mode(""));
+    assert_eq!(p.classify("Statusline:"), mode(""));
+}

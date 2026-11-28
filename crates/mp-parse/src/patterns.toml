@@ -535,11 +535,11 @@ keys = ["exit_level_low", "exit_level_high", "exit_forbidden", "exit_timed_close
 re = '^(?P<text>You (?:have not progressed far enough to go through this exit!|have progressed too far to go through this exit!|may not go through this exit!|may not pass through that exit at this point in time\.|need to cast a spell to go that way!|do not have the appropriate item to go that direction!))$'
 
 # The row's value starts after exactly nine spaces, so a template that starts with a space
-# keeps it.
+# keeps it. A custom statline with no text shows nothing there: an empty mode (#136).
 [[pattern]]
 event = "ProfileStatline"
 keys = ["profile_statline"]
-re = '^Statusline: {9}(?P<mode>.+)$'
+re = '^Statusline:(?: {9}(?P<mode>.+)|\s*)$'
 
 # exp, left and need are `%lu`, or `%lu%09lu` past a billion: digits either way.
 [[pattern]]

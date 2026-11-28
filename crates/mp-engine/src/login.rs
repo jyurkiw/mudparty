@@ -8,7 +8,12 @@
 //! | `Disconnect the other connection and log in here? (Y/N):` | `Y`, or `N` and stop |
 //! | `Make your selection (X to exit):` | `M` |
 //! | `[MAJORMUD]:` | `E` |
-//! | a game prompt | done |
+//! | a game prompt, or the room's `Obvious exits:` line | done |
+//!
+//! The room counts because the prompt is known only by its shape: the character's own
+//! statline may be one the reader doesn't know, or empty (a custom statline whose text
+//! silvermere lost on a restart, #136). Once in, the session sets the bot's statline,
+//! which brings back a prompt it reads.
 //!
 //! A character's file may write its own dialogue instead (`login.steps`, #33): each step
 //! waits for its text, in a finished line or the line waiting for an answer, and sends its
@@ -191,7 +196,7 @@ impl Login {
             return self.fail(f);
         }
         if self.next == steps.len() {
-            if matches!(t.item, Item::Prompt(_)) {
+            if matches!(t.item, Item::Prompt(_) | Item::Event(Event::ObviousExits)) {
                 self.step = Step::Done;
                 return vec![A::InGame];
             }
@@ -278,7 +283,8 @@ impl Login {
                 self.go(Step::Prompt, now);
                 vec![A::Send("E".into())]
             }
-            Item::Prompt(_) if step == Step::Prompt => {
+            // The prompt, or the room it comes after, whatever its shape (#136).
+            Item::Prompt(_) | Item::Event(Event::ObviousExits) if step == Step::Prompt => {
                 self.step = Step::Done;
                 vec![A::InGame]
             }

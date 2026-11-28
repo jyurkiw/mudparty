@@ -328,3 +328,23 @@ fn a_login_tells_the_reader_what_it_waits_for() {
     );
     assert!(Login::new(settings(true), t0).waits().is_empty());
 }
+
+// The game shows the room after `E`: in the game, though no prompt the login knows came
+// with it. A custom statline whose text silvermere lost gives none at all (#136).
+#[test]
+fn the_room_after_enter_is_the_game_even_with_no_prompt() {
+    let got = run(
+        true,
+        &[
+            ev(Event::UsernamePrompt),
+            ev(Event::PasswordPrompt),
+            ev(Event::MainMenu),
+            ev(Event::MudMenu),
+            ev(Event::ObviousExits),
+        ],
+    );
+    assert_eq!(got.last(), Some(&A::InGame), "{got:?}");
+    // Before `E`, an exits line is no reason to think so.
+    let early = run(true, &[ev(Event::UsernamePrompt), ev(Event::ObviousExits)]);
+    assert!(!early.contains(&A::InGame), "{early:?}");
+}
