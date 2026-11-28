@@ -50,10 +50,25 @@
   .roster { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
             padding: 8px 12px; display: flex; flex-direction: column; }
   .roster h2 { font-size: 14px; margin: 4px 0 6px; }
-  .who { display: grid; grid-template-columns: 9em 1fr 4em 8em auto; gap: 8px;
+  .who { display: grid; grid-template-columns: 1.6em 9em 1fr 4em 8em 11em 9em; gap: 8px;
          align-items: baseline; padding: 4px 0; border-top: 1px solid var(--line); }
   .who:first-of-type { border-top: 0; }
   .who .mode { margin-left: 0; justify-self: start; }
+  .who[draggable] { cursor: grab; }
+  .who.ghost { color: var(--dim); font-style: italic; }
+  .who .later { grid-column: 2 / -1; color: var(--warn); font-size: 12px; }
+  /* Parties on the Characters page (#133, design §17.5). */
+  .charhead { display: flex; align-items: center; gap: 12px; }
+  .charhead h2 { font-size: 16px; margin: 0; }
+  .party { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; margin: 6px 0; }
+  .party .head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .party-name { font-size: 14px; margin: 2px 8px 2px 0; }
+  .party .head input.rename { flex: 0 1 16em; }
+  .over { outline: 2px dashed var(--mp); outline-offset: 2px; }
+  .star { background: none; border: 0; padding: 0; color: var(--dim); font-size: 15px; line-height: 1; }
+  span.star { color: var(--xp); }
+  .bad { color: var(--warn); }
+  .cant[draggable] { cursor: grab; text-decoration: underline dotted; }
   .empty { color: var(--dim); padding: 16px; }
   .bar { height: 18px; background: var(--chip); border-radius: 3px; position: relative;
          overflow: hidden; }
@@ -607,31 +622,190 @@ function cantLogIn(m) {
   return "no password";
 }
 
-/// One character on the Characters page: its state, and Log in or Log out.
-function who(m) {
+/// Held still while a row is dragged (#133), so the drag isn't lost to a redraw: the
+/// name being dragged.
+let dragging = null;
+/// The party whose name is being edited, and what's typed so far: `{ file, value }`.
+let renaming = null;
+
+/// A party order (#133, design §17.6). A new party name goes as the message's `name`.
+function partyOrder(fields, name) {
+  order(name || "", fields);
+}
+
+/// Moves a character into the party with this file, or out of every party (`null`).
+function moveTo(name, file) {
+  const m = lastMsg && lastMsg.members.find((x) => x.name === name);
+  if (m && (m.party_file || null) === file) return;
+  partyOrder({ order: "party_move", character: name, party: file });
+}
+
+/// The attributes that make a row draggable, by the whole row.
+function drag(name) {
+  return {
+    draggable: "true",
+    ondragstart: (e) => {
+      dragging = name;
+      if (e.dataTransfer) {
+        e.dataTransfer.setData("text/plain", name);
+        e.dataTransfer.effectAllowed = "move";
+      }
+    },
+    ondragend: () => { dragging = null; if (lastMsg) render(lastMsg); },
+  };
+}
+
+/// The attributes of a place to drop on: a party's file, or `null` for the pool.
+function dropOn(file) {
+  const mark = (e, on) => {
+    const t = e.currentTarget;
+    if (t && t.classList) t.classList.toggle("over", on);
+  };
+  return {
+    ondragover: (e) => { e.preventDefault(); mark(e, true); },
+    ondragleave: (e) => mark(e, false),
+    ondrop: (e) => {
+      e.preventDefault();
+      // A party inside the page takes the drop; the page around it doesn't too.
+      if (e.stopPropagation) e.stopPropagation();
+      mark(e, false);
+      const name = (e.dataTransfer && e.dataTransfer.getData("text/plain")) || dragging;
+      dragging = null;
+      if (name) moveTo(name, file);
+      if (lastMsg) render(lastMsg);
+    },
+  };
+}
+
+/// The Move to… menu: what a drop does, from a touch screen or the keyboard.
+function moveMenu(name, here, parties) {
+  const options = parties.filter((p) => p.file !== here)
+    .map((p) => el("option", { value: p.file }, p.name));
+  if (here) options.push(el("option", { value: "" }, "No party"));
+  return el("select", { class: "move", "aria-label": `Move ${name} to`,
+                        onchange: (e) => moveTo(name, e.target.value || null) },
+    el("option", { value: "-", selected: true, disabled: true }, "Move to…"), ...options);
+}
+
+/// One character's row: its state, Log in or Log out (or why it can't), and Move to…. In
+/// a party, ★ marks the leader, and another member's ★ space makes it the leader.
+function who(m, p, parties) {
   const level = m.sheet.status ? "L" + m.sheet.status.level : "";
   const out = m.running && m.driver !== "seat";
-  return el("div", { class: "who" },
+  let star = el("span");
+  if (p && p.leader === m.name) star = el("span", { class: "star", title: "Leader" }, "★");
+  else if (p) star = el("button", {
+    class: "star", title: "Make leader", "aria-label": `Make ${m.name} the leader`,
+    onclick: () => partyOrder({ order: "party_leader", party: p.file, character: m.name }),
+  }, "☆");
+  const act = out
+    ? el("button", { disabled: m.mode === "logging_off",
+                     onclick: () => order(m.name, { order: "stop" }) }, "Log out")
+    : m.can_log_in
+      ? el("button", { disabled: m.running,
+                       onclick: () => order(m.name, { order: "start" }) }, "Log in")
+      : el("span", { class: "note" }, cantLogIn(m));
+  // Moved while it plays: what changed is the file, taken at its next login (or ↻).
+  const later = out && (m.session_leader || null) !== (m.next_leader || null)
+    ? el("span", { class: "later" }, m.next_leader
+      ? `joins ${m.next_leader} at its next login (or ↻ on its card)`
+      : `leaves ${m.session_leader}'s party at its next login (or ↻ on its card)`)
+    : null;
+  return el("div", Object.assign({ class: "who" }, drag(m.name)),
+    star,
     el("span", { class: "name" }, m.name),
     el("span", { class: "class" }, m.class || ""),
     el("span", { class: "note" }, level),
     el("span", { class: "mode " + m.mode }, m.mode.replace("_", " ")),
-    out
-      ? el("button", { disabled: m.mode === "logging_off",
-                       onclick: () => order(m.name, { order: "stop" }) }, "Log out")
-      : el("button", { disabled: m.running,
-                       onclick: () => order(m.name, { order: "start" }) }, "Log in"));
+    act,
+    moveMenu(m.name, p ? p.file : null, parties),
+    later);
 }
 
-/// The Characters page (#131, design §17.5): who can log in, and who can't, and why.
-function drawCharacters(members) {
-  const able = members.filter((m) => m.can_log_in);
-  const rest = members.filter((m) => !m.can_log_in);
-  const list = el("section", { class: "roster" }, el("h2", {}, "Characters"),
-    ...(able.length ? able.map(who)
-      : [el("div", { class: "note" }, "No character has a login and a password yet.")]));
-  characters.replaceChildren(list, rest.length ? el("div", { class: "note" },
-    "Can't log in yet: " + rest.map((m) => `${m.name} (${cantLogIn(m)})`).join(" · ")) : null);
+/// A name in a party's file with no character file, or in another party first: greyed,
+/// and only moved.
+function ghost(name, p, parties, why) {
+  return el("div", Object.assign({ class: "who ghost" }, drag(name)),
+    el("span"), el("span", { class: "name" }, name), el("span", { class: "note" }, why),
+    el("span"), el("span"), el("span"), moveMenu(name, p.file, parties));
+}
+
+/// The name box of a party being renamed: Enter saves, Escape leaves it as it was.
+function renameBox(p) {
+  const done = (save) => {
+    if (!renaming || renaming.file !== p.file) return;
+    const name = renaming.value.trim();
+    renaming = null;
+    if (save && name && name !== p.name) partyOrder({ order: "party_rename", party: p.file }, name);
+    if (lastMsg) render(lastMsg);
+  };
+  return el("input", {
+    class: "rename", value: renaming.value, "aria-label": `${p.name}'s new name`,
+    oninput: (e) => { renaming.value = e.target.value; },
+    onkeydown: (e) => { if (e.key === "Enter") done(true); else if (e.key === "Escape") done(false); },
+    onblur: () => done(true),
+  });
+}
+
+/// A party's box: its name and buttons, its problems, and its members in order.
+function partyBox(p, byName, parties) {
+  const mine = p.members.map((n) => byName.get(n)).filter((m) => m && m.party_file === p.file);
+  const canIn = mine.some((m) => m.can_log_in && !m.running);
+  const canOut = mine.some((m) => m.running && m.driver !== "seat");
+  const name = renaming && renaming.file === p.file
+    ? renameBox(p) : el("h3", { class: "party-name" }, p.name);
+  const rows = p.members.map((n) => {
+    const m = byName.get(n);
+    if (!m) return ghost(n, p, parties, "no character file");
+    if (m.party_file !== p.file) return ghost(n, p, parties, "in another party first");
+    return who(m, p, parties);
+  });
+  return el("section", Object.assign({ class: "party" }, dropOn(p.file)),
+    el("div", { class: "head" }, name,
+      el("button", { disabled: !canIn,
+                     onclick: () => partyOrder({ order: "party_login", party: p.file }) }, "Log in party"),
+      el("button", { disabled: !canOut,
+                     onclick: () => partyOrder({ order: "party_logout", party: p.file }) }, "Log out party"),
+      el("button", { onclick: () => {
+        renaming = { file: p.file, value: p.name };
+        if (lastMsg) drawCharacters(lastMsg.members, lastMsg.parties || []);
+      } }, "Rename"),
+      el("button", { onclick: () => {
+        if (confirm(`Delete ${p.name}? Its members go back to the pool. Nobody is logged out.`)) {
+          partyOrder({ order: "party_delete", party: p.file });
+        }
+      } }, "Delete")),
+    p.problems.length ? el("div", { class: "note bad" }, p.problems.join("; ")) : null,
+    ...(rows.length ? rows : [el("div", { class: "note" }, "(drop characters here)")]));
+}
+
+/// The Characters page (#131, #133, design §17.5): the parties, the pool of characters in
+/// none, and who can't log in yet, and why.
+function drawCharacters(members, parties) {
+  const byName = new Map(members.map((m) => [m.name, m]));
+  const head = el("div", { class: "charhead" }, el("h2", {}, "Characters"),
+    el("button", { onclick: () => {
+      const name = prompt("The new party's name");
+      if (name && name.trim()) partyOrder({ order: "party_new" }, name.trim());
+    } }, "New party"));
+  const box = el("section", { class: "roster parties" }, el("h2", {}, "Parties"),
+    ...(parties.length ? parties.map((p) => partyBox(p, byName, parties))
+      : [el("div", { class: "note" }, "No parties yet: New party makes one.")]));
+  const free = members.filter((m) => !m.party_file);
+  const able = free.filter((m) => m.can_log_in);
+  const rest = free.filter((m) => !m.can_log_in);
+  const pool = el("section", Object.assign({ class: "roster pool" }, dropOn(null)),
+    el("h2", {}, "Not in a party"),
+    ...(able.length ? able.map((m) => who(m, null, parties))
+      : [el("div", { class: "note" }, members.some((m) => m.can_log_in)
+        ? "Everyone who can log in is in a party." : "No character has a login and a password yet.")]));
+  const cant = rest.length ? el("div", { class: "note" }, "Can't log in yet: ",
+    ...rest.flatMap((m, i) => [i ? " · " : null,
+      el("span", Object.assign({ class: "cant", title: "Drag into a party" }, drag(m.name)),
+        `${m.name} (${cantLogIn(m)})`)])) : null;
+  characters.replaceChildren(head, box, pool, cant);
+  const input = characters.querySelector("input.rename");
+  if (input) input.focus();
 }
 
 function render(msg) {
@@ -642,7 +816,8 @@ function render(msg) {
   characters.hidden = here !== "characters";
   document.getElementById("to-status").className = here === "status" ? "here" : "";
   document.getElementById("to-characters").className = here === "characters" ? "here" : "";
-  drawCharacters(msg.members);
+  // A drag or a rename holds the Characters page still until it's done.
+  if (!dragging && !renaming) drawCharacters(msg.members, msg.parties || []);
   // Keep what's half-typed in a box across a redraw.
   const typed = [...party.querySelectorAll("input")].map((i) => i.value);
   const focus = [...party.querySelectorAll("input")].indexOf(document.activeElement);
@@ -666,7 +841,9 @@ function connect() {
     else if (msg.type === "captured") onCaptured(msg);
     else if (msg.type === "history") onHistory(msg);
     else if (msg.type === "result") {
-      result.textContent = `${msg.name}: ${msg.message}`;
+      // A party order's answer says what it did by itself.
+      const alone = !msg.name || String(msg.order || "").startsWith("party_");
+      result.textContent = alone ? msg.message : `${msg.name}: ${msg.message}`;
       result.className = msg.ok ? "" : "bad";
       // A refused reload stays on its card until one works.
       if (msg.order === "reload") {

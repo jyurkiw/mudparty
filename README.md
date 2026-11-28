@@ -539,10 +539,9 @@ play, a change takes effect at its next login, or on the card's reload button (�
 
 Logging in a whole party logs in the leader first, then the others in order, a second
 apart, passing over any it can't log in (the main character, one with no password).
-Logging it out logs out the leader last. Until the Characters page shows parties
-([#133](https://github.com/jyurkiw/mudparty/issues/133)), the feed's party orders do this,
-as section 17.6 of [the design](design/architecture.md) lists them. The money settings
-([#97](https://github.com/jyurkiw/mudparty/issues/97)) come later, in the same file.
+Logging it out logs out the leader last. The Characters page does all of this (below).
+The money settings ([#97](https://github.com/jyurkiw/mudparty/issues/97)) come later, in the
+same file.
 
 ## Places
 
@@ -696,6 +695,11 @@ session has seen stands in for it, so points are the surer choice there.
 
 The page has two pages, linked from its top bar:
 - **Characters** lists everyone with a character file, a login and a password, each with **Log in** (**Log out** while it's in play). The others are named below it, with why: the main character (it plays through MudPlay), a file with no login, or no password yet.
+  - **Parties** come first, each in a box with **Log in party**, **Log out party**, **Rename** (in place: Enter saves, Escape doesn't) and **Delete** (it asks first; its members go back to the pool, and nobody is logged out). **New party** asks for a name.
+  - Characters in no party are listed under **Not in a party**.
+  - **Moving a character**: drag its row onto a party to put it there (out of any other), or onto **Not in a party** to take it out. Each row's **Move to…** menu does the same from a touch screen or the keyboard. The main character can be dragged from the "can't log in" line, to lead a party.
+  - **The leader** is marked ★. Press another member's ☆ to make it the leader.
+  - A member moved while it plays says so: `joins Grond at its next login`. Its card's ↻ restarts it on the change now.
 - **Status** shows the cards of the characters in play, and the main character's.
   - A bot that went offline by itself (its login failed, it was taken over, its link dropped for good) keeps its card, with the reason, until its ✕ dismisses it.
   - Logged out from the page, a bot's card goes.
