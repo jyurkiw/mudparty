@@ -220,7 +220,6 @@ A file with a `login` can run as a bot. A short one:
 schema: 1
 name: Ermias
 class: Mage
-autostart: true
 login:
   account: Ermias
 party:
@@ -595,9 +594,11 @@ It checks three things:
 mudparty-server --root E:/mudparty-data
 ```
 
-`--root` defaults to the current folder. The server starts every bot whose file says
-`autostart: true` and prints the web page's and the proxy's addresses. Ctrl-C logs every
-character off cleanly before it exits, MudPlay's included.
+`--root` defaults to the current folder. The server prints the web page's and the proxy's
+addresses, and logs nobody in by itself: you log characters in from the page's
+**Characters** page. A file's `autostart` is still read, but does nothing, and the editor
+warns about it. Ctrl-C logs every character off cleanly before it exits, MudPlay's
+included.
 
 ### Playing through the proxy
 
@@ -653,15 +654,21 @@ unattended:
 A percentage needs the maximum HP. If your statline doesn't show it, the most HP the
 session has seen stands in for it, so points are the surer choice there.
 
-On the page, each character has a card showing HP and MP, a purple XP bar with the
+The page has two pages, linked from its top bar:
+- **Characters** lists everyone with a character file, a login and a password, each with **Log in** (**Log out** while it's in play). The others are named below it, with why: the main character (it plays through MudPlay), a file with no login, or no password yet.
+- **Status** shows the cards of the characters in play, and the main character's.
+  - A bot that went offline by itself (its login failed, it was taken over, its link dropped for good) keeps its card, with the reason, until its ✕ dismisses it.
+  - Logged out from the page, a bot's card goes.
+
+On Status, each character has a card showing HP and MP, a purple XP bar with the
 experience still needed for the next level (or that it's ready to train), room, and what
 it's doing and against what. Its **History** button opens what the character has seen, less what the page
 shows elsewhere: chat, fight lines, monsters coming and going, other text the page doesn't
 read, and, greyed, the lines sent and the card's notes (in the game, resting, the party).
 Room displays, the sheets, `par`, and the output of commands such as `look`, `help`,
 `list` and `who` are left out. Each kind can be hidden; the last 500 lines are kept, until
-the server stops. A bot's card has Start and Stop, a reload button (see
-[Character files](#character-files)), Wait and Ok, the
+the server stops. A bot's card has a reload button (see
+[Character files](#character-files)) and a red ✕ that logs it out, by its activity pill, then Wait and Ok, the
 combat, nuke, rest and all switches, a kill box, a command line to the game, and a "Go"
 box that walks the bot to a room: a key like `1/2141`, or a place from the compiled room
 files (`weapons-shop`; see [Places](#places)). The bot plans its route from the game data,

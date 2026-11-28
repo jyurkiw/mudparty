@@ -260,13 +260,15 @@ async fn an_orderly_stop_logs_every_bot_off() {
     sm.stop().await.unwrap();
 }
 
+// `autostart` is read but no longer used: bots wait to be logged in (#131, design §17.3).
 #[tokio::test(flavor = "multi_thread")]
-async fn bots_marked_autostart_start_with_the_server() {
+async fn bots_marked_autostart_wait_to_be_logged_in() {
     let sm = Silvermere::start(&players(&["Aldric"])).await.unwrap();
     let dir = root(&sm, &["Aldric"], true);
     let server = start(dir.path()).await;
-    assert_eq!(server.running(), ["Aldric"]);
+    assert!(server.running().is_empty());
     let mut rx = server.subscribe();
+    server.start_bot("Aldric").unwrap();
     until(&mut rx, state("Aldric", SessionState::InGame)).await;
     server.shutdown().await;
     sm.stop().await.unwrap();

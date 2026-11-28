@@ -148,6 +148,11 @@ fn warnings(c: &CharacterConfig, file: &str) -> Vec<String> {
             "{file}: combat: targeting picks targets, but with no melee and no spells the bot never attacks; set `melee: a`, or add a spell"
         ));
     }
+    if c.autostart {
+        out.push(format!(
+            "{file}: autostart is no longer used: log characters in from the Characters page"
+        ));
+    }
     out
 }
 

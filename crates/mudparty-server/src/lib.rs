@@ -156,6 +156,9 @@ pub enum Order {
     /// Send `line` and give the page its output, under the page's `id` (`help strength`,
     /// `look club`). Played in MudPlay, the line is injected.
     Capture { id: String, line: String },
+    /// Take an offline card off Status (#131): the card's ✕ on a bot that went offline by
+    /// itself.
+    Dismiss,
     /// Read its file again (#94), restarting it on the file if it's running.
     Reload,
 }
@@ -206,8 +209,8 @@ pub struct Server {
 
 impl Server {
     /// Starts a server on the data root `root`: reads `mudparty.toml` and `secrets.yaml`,
-    /// opens `logs/server.jsonl`, watches `characters/`, and starts the bots whose files
-    /// say `autostart: true`.
+    /// opens `logs/server.jsonl`, and watches `characters/`. It logs nobody in: the user
+    /// does, from the Characters page (#131).
     pub async fn start(root: &Path) -> anyhow::Result<Arc<Self>> {
         let config = load_server(&root.join("mudparty.toml"))?.value;
         let secrets_path = root.join("secrets.yaml");
@@ -279,13 +282,10 @@ impl Server {
                 continue;
             };
             server.card_for(&c.value);
-            if c.value.autostart
-                && let Err(e) = server.start_bot(&name)
-            {
-                server.record(
-                    "autostart_failed",
-                    json!({"character": name, "why": e.to_string()}),
-                );
+            // No bot logs in by itself any more: the user logs it in from the Characters
+            // page (#131, design §17.3). The setting still reads.
+            if c.value.autostart {
+                server.record("autostart_ignored", json!({"character": name}));
             }
         }
         Ok(server)
@@ -486,13 +486,21 @@ impl Server {
     fn card_for(&self, c: &CharacterConfig) {
         let main = self.config.main_character.as_deref() == Some(c.name.as_str());
         let last = self.last_position(&c.name);
+        let password_set = c.login.as_ref().is_some_and(|l| {
+            self.secrets
+                .lock()
+                .expect("secrets lock")
+                .password(&l.account)
+                .is_some()
+        });
         self.cards
             .lock()
             .expect("cards lock")
             .entry(c.name.clone())
-            .and_modify(|card| card.configure(c))
+            .and_modify(|card| card.configure(c, password_set))
             .or_insert_with(|| {
                 let mut card = Card::new(c, main);
+                card.configure(c, password_set);
                 card.last_position = last;
                 card
             });
@@ -510,6 +518,14 @@ impl Server {
         );
         let cmd = match order {
             Order::Reload => return self.reload_order(name),
+            Order::Dismiss => {
+                let mut cards = self.cards.lock().expect("cards lock");
+                let card = cards.get_mut(name).expect("a card, checked above");
+                card.dismiss()?;
+                drop(cards);
+                self.changed.send_modify(|n| *n += 1);
+                return Ok(format!("{name} dismissed"));
+            }
             Order::Start => {
                 return self
                     .start_bot(name)
