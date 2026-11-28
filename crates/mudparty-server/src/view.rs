@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use mp_config::{Automation, CharacterConfig};
+use mp_config::{Automation, CharacterConfig, PartyRole};
 
 use crate::history::Position;
 use mp_engine::{AutoState, Inventory, Offline, Report, SessionState, SheetPart, Status};
@@ -46,6 +46,12 @@ pub struct Card {
     pub party: Option<String>,
     /// The party file it's in, by file name without `.yaml` (#132, design §17.4).
     pub party_file: Option<String>,
+    /// The leader its session set out to join when it logged in, if any (#133).
+    pub session_leader: Option<String>,
+    /// The leader it would join at its next login: its party file's, or for a character in
+    /// no party its own `party.leader` (#133). Unlike `session_leader`, it follows the
+    /// files, so the page can say a member in play takes a move at its next login.
+    pub next_leader: Option<String>,
     /// Why the bot last went offline.
     pub offline: Option<String>,
     /// The file was edited and doesn't read; the bot keeps its old config.
@@ -70,6 +76,9 @@ pub struct Card {
     /// Offline by itself, and not dismissed yet.
     #[serde(skip)]
     kept: bool,
+    /// Its own file's `party.leader`, unless it leads: its leader when it's in no party.
+    #[serde(skip)]
+    pub(crate) own_leader: Option<String>,
     /// Events ever added, so the server can tell which are new (for the text history).
     #[serde(skip)]
     events_total: u64,
@@ -177,6 +186,8 @@ impl Card {
             automation: c.automation.into(),
             party: None,
             party_file: None,
+            session_leader: None,
+            next_leader: None,
             offline: None,
             config_error: None,
             events: VecDeque::new(),
@@ -188,6 +199,7 @@ impl Card {
             state: None,
             resting: false,
             kept: false,
+            own_leader: None,
             events_total: 0,
         };
         card.configure(c, false);
@@ -200,6 +212,14 @@ impl Card {
         self.class = c.class.clone();
         self.bot = c.login.is_some();
         self.can_log_in = self.bot && password_set;
+        self.own_leader = c
+            .party
+            .leader
+            .clone()
+            .filter(|_| c.party.role != PartyRole::Leader);
+        if self.party_file.is_none() {
+            self.next_leader = self.own_leader.clone();
+        }
         if !self.running {
             self.automation = c.automation.into();
         }

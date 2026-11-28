@@ -205,7 +205,12 @@ impl Server {
         {
             let mut cards = self.cards.lock().expect("cards lock");
             for (name, card) in cards.iter_mut() {
-                card.party_file = parties.iter().find(|p| p.has(name)).map(|p| p.file.clone());
+                let p = parties.iter().find(|p| p.has(name));
+                card.party_file = p.map(|p| p.file.clone());
+                card.next_leader = match p {
+                    Some(p) => p.leader.clone().filter(|l| l != name),
+                    None => card.own_leader.clone(),
+                };
             }
         }
         *self.parties.lock().expect("parties lock") = parties;

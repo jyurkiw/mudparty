@@ -2729,7 +2729,7 @@ The rows are dragged by the whole row.
 - The main character can still be dragged from that line into a party, so it can lead one. Its row in the party has no Log in.
 
 **Parties:**
-- **New party** asks for a name, then shows the party, empty, at the bottom of Parties.
+- **New party** asks for a name, then shows the party, empty, among the others in order of file name, as the server lists them.
 - **Rename** edits the name in place.
 - **Delete** asks first. Its members go back to the pool; it logs nobody out.
 - **Drag and drop**, onto a party or onto the pool:
@@ -2737,12 +2737,13 @@ The rows are dragged by the whole row.
   - dropped on the pool, it leaves its party;
   - dropped where it already is, nothing changes.
 
-  Every drop is saved at once. Dragging works with a mouse. A touch screen has no HTML drag and drop, so each row also has a **Move to…** menu, which does the same and works from the keyboard.
+  Every drop is saved at once. Dragging works with a mouse. A touch screen has no HTML drag and drop, so each row also has a **Move to…** menu, which does the same and works from the keyboard. It offers the other parties, and for a member, No party.
 - **The leader** is marked ★. Pressing the ★ space of another member makes it the leader.
 - **Log in party** logs in every member that isn't in play: the leader first, then the others in order, a second apart, so the members find the leader in the game to join.
   - A leader played in MudPlay isn't logged in. The members join when it's there, as party join already waits and asks again (*§6.5*).
 - **Log out party** logs out every member the server runs, the leader last.
-- **A member in play when it changes party**: what's changed is the file, and the game party isn't touched while it plays. The row says `joins <leader> at its next login`, and ↻ (reload, #94) restarts it on the change.
+- **A member in play when it changes party**: what's changed is the file, and the game party isn't touched while it plays. The row says `joins <leader> at its next login` (or `leaves <leader>'s party`), and ↻ (reload, #94) restarts it on the change. The cards carry what it takes: `session_leader`, whom its session set out to join, and `next_leader`, whom it would join now (#133).
+- **While a row is dragged, or a name edited**, the page holds the Characters view still, so a feed update doesn't drop the drag or the typing; it's drawn again when that's done.
 
 ### 17.6 The server's side
 
@@ -2751,6 +2752,7 @@ The rows are dragged by the whole row.
 - Each card gains:
   - `can_log_in`: a login, and a password set;
   - `party_file`: the party it's in, if any (#132);
+  - `session_leader` and `next_leader`: whom its session set out to join, and whom it would join at its next login (#133);
   - `in_play`: whether Status shows it. That's a session, or the main character, or offline for any reason but an orderly logoff (or the server going) and not dismissed yet.
 
 **New orders on the feed** (`v: 1`), each answered with `result`, its `order` named as for reload. A party is named by its file, without `.yaml` (`arena-crew`), and `party_new`'s `name` is the message's own:
