@@ -8,8 +8,10 @@ A web page shows the whole party and lets you order the bots around.
 
 **[The wiki](https://github.com/jyurkiw/mudparty/wiki)** covers every setting and every
 script you write by hand, with worked examples: a party you lead from MudPlay, and a bot
-that plays Newhaven alone. The design is in [design/architecture.md](design/architecture.md),
-and progress is tracked in this repository's issues.
+that plays Newhaven alone. Its pages live in [docs/wiki](docs/wiki): change them there, in a
+pull request, and they're published to the wiki when it merges. Edits made in the wiki itself
+are overwritten. The design is in [design/architecture.md](design/architecture.md), and
+progress is tracked in this repository's issues.
 
 ## Status
 
