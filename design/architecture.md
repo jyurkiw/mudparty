@@ -2536,7 +2536,13 @@ Selling loot by itself waits for a rule saying what to keep.
    (#97). *As built:* `mp-config` `money.rs` (`Coins`, `Banker`, `Money`, `pick_banker`);
    the party view carries `money` and `banker`, picked each time the feed is made, since
    charm comes from the sheets; the panel sits in the party's box on the Characters page.
-3. Giving to the banker (#98).
+3. Giving to the banker (#98). *As built:* `mp-engine` `give.rs` (`Giver`), one per link,
+   fed every in-game item; the session says when it's calm (no fight or target, not
+   resting or seated, no walk, errand or stop) and the server says who banks, the keep,
+   and the banker's room, as `Command::Banker`, only when that changes (`push_bankers`,
+   after each sheet, each coming and going, and each parties read). A banker that takes
+   0 is full until the server reports room again. The page's *give money* order is
+   `Order::GiveMoney`.
 4. Bank runs (#99).
 5. Shopping by the banker, and selling (#100).
 6. The sheet's item actions (#101).

@@ -159,6 +159,10 @@ pub enum Order {
     Resume,
     /// Read its sheets again (#10): `st` and `i`, once it isn't fighting or resting.
     Refresh,
+    /// Give money to another character in the room (#98): `amount` as coins, `25 silver`
+    /// or `2 gold 5 silver`, a `give` for each coin named. For a training fee, say: the
+    /// banker gives nothing back by itself.
+    GiveMoney { to: String, amount: String },
     /// Send `line` and give the page its output, under the page's `id` (`help strength`,
     /// `look club`). Played in MudPlay, the line is injected.
     Capture { id: String, line: String },
@@ -182,6 +186,10 @@ struct Bot {
     /// The file's `login` it was started with: a change to it needs a new session (#94).
     login: Option<Login>,
 }
+
+/// The server's word to a member on its banker (#98): who banks, the keep in copper, and
+/// how many more coins the banker can carry.
+type BankerWord = (Option<String>, u64, Option<i64>);
 
 /// A running server.
 pub struct Server {
@@ -217,6 +225,8 @@ pub struct Server {
     history: Option<Arc<History>>,
     /// The server itself, for what a session asks of it (an invitation by injection).
     me: Mutex<Weak<Server>>,
+    /// What each bot was last told of its party's banker (#98), so it's told only changes.
+    told_banker: Mutex<BTreeMap<String, BankerWord>>,
 }
 
 impl Server {
@@ -277,6 +287,7 @@ impl Server {
             text_seq: AtomicU64::new(0),
             history,
             me: Mutex::new(Weak::new()),
+            told_banker: Mutex::new(BTreeMap::new()),
         });
         *server.me.lock().expect("me lock") = Arc::downgrade(&server);
         if let Some(e) = history_error {
@@ -634,6 +645,22 @@ impl Server {
             Order::Pause => Command::Do(Effect::Stop(true)),
             Order::Resume => Command::Do(Effect::Stop(false)),
             Order::Refresh => Command::RefreshSheet,
+            Order::GiveMoney { to, amount } => {
+                let lines = give_lines(&to, &amount)?;
+                let bots = self.bots.lock().expect("bots lock");
+                let Some(b) = bots.get(name) else {
+                    return Err(format!("{name} isn't running"));
+                };
+                for line in &lines {
+                    b.handle.send(Command::Do(Effect::Send(line.clone())));
+                }
+                drop(bots);
+                self.record(
+                    "give_money",
+                    json!({"character": name, "to": to, "amount": amount}),
+                );
+                return Ok(format!("{name} gives {to} {}", amount.trim()));
+            }
             Order::Capture { line, .. } if line.trim().is_empty() => {
                 return Err("an empty command".into());
             }
@@ -1041,6 +1068,7 @@ impl Server {
         self.card_for(c);
         self.card(&name, |card| card.started(automation, seated));
         let run = self.runs.fetch_add(1, Ordering::Relaxed);
+        self.told_banker.lock().expect("told lock").remove(&name);
         bots.insert(
             name.clone(),
             Bot {
@@ -1121,6 +1149,10 @@ impl Server {
                         }),
                     );
                 }
+                // A sheet or a coming and going changes who banks and how much it can carry.
+                if matches!(report, Report::Sheet(_) | Report::State(_)) {
+                    me.push_bankers();
+                }
                 match &report {
                     // MudPlay dropped: a bot now, taking the page's orders.
                     Report::Unattended => {
@@ -1168,6 +1200,49 @@ impl Server {
                     name: name.to_owned(),
                     hp,
                 });
+            }
+        }
+    }
+
+    /// Tells each running member of a party with money who banks for it, what to keep and
+    /// how many more coins the banker can carry (#98), when that changed since last told. A
+    /// banker that isn't in play is none: nobody gives to it.
+    pub(crate) fn push_bankers(&self) {
+        let parties = self.parties();
+        let mut want: BTreeMap<String, BankerWord> = BTreeMap::new();
+        {
+            let cards = self.cards.lock().expect("cards lock");
+            for p in &parties {
+                let Some(money) = &p.money else { continue };
+                let banker = p
+                    .banker
+                    .as_ref()
+                    .map(|b| b.name.clone())
+                    .filter(|b| cards.get(b).is_some_and(|c| c.running));
+                let room = banker
+                    .as_ref()
+                    .and_then(|b| cards.get(b))
+                    .and_then(|c| c.sheet.coins_room);
+                for m in &p.members {
+                    want.insert(m.clone(), (banker.clone(), money.keep.0, room));
+                }
+            }
+        }
+        // Bots before the record, the order `attach` takes them in (it runs with bots held).
+        let bots = self.bots.lock().expect("bots lock");
+        let mut told = self.told_banker.lock().expect("told lock");
+        for (name, b) in bots.iter() {
+            if b.seated {
+                continue;
+            }
+            let now = want.get(name).cloned().unwrap_or((None, 0, None));
+            if told.get(name) != Some(&now) {
+                b.handle.send(Command::Banker {
+                    banker: now.0.clone(),
+                    keep: now.1,
+                    room: now.2,
+                });
+                told.insert(name.clone(), now);
             }
         }
     }
@@ -1755,4 +1830,46 @@ impl RoomBook for GameRooms {
             })
             .collect()
     }
+}
+
+/// The `give` lines for the page's give-money order (#98): `25 silver` or `2 gold 5 silver`,
+/// one line a coin as written, each at most 32,767; refused, with why, when it isn't money.
+fn give_lines(to: &str, amount: &str) -> Result<Vec<String>, String> {
+    let to = to.trim();
+    if to.is_empty() || !to.chars().all(|c| c.is_ascii_alphabetic()) {
+        return Err(format!("{to:?} isn't a character's name"));
+    }
+    mp_config::Coins::parse(amount)?;
+    let words: Vec<&str> = amount.split_whitespace().collect();
+    if words.len() == 1 {
+        // A bare number is copper.
+        let n: u64 = words[0]
+            .parse()
+            .map_err(|_| format!("{amount:?} isn't money"))?;
+        if n == 0 || n > 32_767 {
+            return Err(format!(
+                "{n} copper isn't something one give moves (1 to 32,767)"
+            ));
+        }
+        return Ok(vec![format!("give {n} copper to {to}")]);
+    }
+    let mut out = Vec::new();
+    for pair in words.chunks(2) {
+        let n: u64 = pair[0]
+            .parse()
+            .map_err(|_| format!("{amount:?} isn't money"))?;
+        if n > 32_767 {
+            return Err(format!(
+                "{n} {} is more than one give moves (32,767)",
+                pair[1]
+            ));
+        }
+        if n > 0 {
+            out.push(format!("give {n} {} to {to}", pair[1].to_ascii_lowercase()));
+        }
+    }
+    if out.is_empty() {
+        return Err("nothing to give".into());
+    }
+    Ok(out)
 }

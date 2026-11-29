@@ -262,6 +262,7 @@ impl Server {
         }
         *self.parties.lock().expect("parties lock") = parties;
         self.changed.send_modify(|n| *n += 1);
+        self.push_bankers();
     }
 
     /// `c` as its party plays it (design §17.4): the party file's leader in place of the
