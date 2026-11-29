@@ -441,9 +441,9 @@ gear:                        # what it carries, kept by the routine's gear rule
 the compiled room files name (`places compile`), which a glob never picks unless it names
 one outright (#89). Without compiled room files it would attack them as it shops, and
 `check` warns. A monster walking in (`A angry giant rat creeps into the room from nowhere.`) is
-seen, and so is any monster the leader attacks. `fight_back` answers only a monster's
-`moves to attack you!` line for now, since most attacks print the monster's own words
-(#85).
+seen, and so is any monster the leader attacks. `fight_back` takes any monster that attacks
+the bot, read from its own attack words (`The giant rat bites you for 3 damage!`) or
+`moves to attack you!` (#85).
 
 A one-off routine may be written in the character's file instead, as `routine: { do: [...] }`.
 

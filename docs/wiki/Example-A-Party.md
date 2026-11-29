@@ -104,7 +104,7 @@ Or from the web page (`http://127.0.0.1:7171/`): each bot's card on **Status** h
 ## Things to know
 
 - **`assist_leader` follows your lead only in the same room**, and only if you attacked within 6 s (`stale.target`).
-- **A bot attacks only what its targeting names.** `kill_order` and `assist_leader` here mean the bots never start a fight of their own. To have them fight what attacks them, name monsters in `priority`: `fight_back` rarely fires yet ([#85](https://github.com/jyurkiw/mudparty/issues/85)). `priority: ["*"]` is safe in town once the room files are compiled: a glob never picks a shopkeeper or guard ([#89](https://github.com/jyurkiw/mudparty/issues/89)).
+- **A bot attacks only what its targeting names.** `kill_order` and `assist_leader` here mean the bots never start a fight of their own. To have them fight what attacks them, add `fight_back`, or name monsters in `priority`. `priority: ["*"]` is safe in town once the room files are compiled: a glob never picks a shopkeeper or guard ([#89](https://github.com/jyurkiw/mudparty/issues/89)).
 - **A rest doesn't wait for you to stop.** If you walk off while a bot rests, the game drags it along as party members are, and it rests again once it can.
 - **No routine here.** Party bots follow you; a routine is for a bot playing alone. One bot leading several characters by itself is 1.2 ([#59](https://github.com/jyurkiw/mudparty/issues/59)).
 - **Logs:** `logs/Ermias/transcript.log` shows exactly what Ermias saw and sent. See [Logs](Logs).

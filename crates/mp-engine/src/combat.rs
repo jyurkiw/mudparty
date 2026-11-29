@@ -439,6 +439,59 @@ impl Combat {
             .find(|name| self.is_monster(name))
     }
 
+    /// The monster a line says attacked the bot (#85): a monster's own attack words, hit or
+    /// miss (`The giant rat bites you for 3 damage!`, `Kobold swings at you with club.`).
+    /// They're free text from the game data, so the name is read off the front as an
+    /// arrival's is, and the rest must name the bot as `you`. A look isn't an attack.
+    fn attacker(&self, line: &str) -> Option<String> {
+        let line = line.trim();
+        let low = lower(line);
+        if low.contains(" is looking at you") {
+            return None;
+        }
+        let mut words: Vec<&str> = line.split_whitespace().collect();
+        if words
+            .first()
+            .is_some_and(|w| ["a", "an", "the"].contains(&lower(w).as_str()))
+        {
+            words.remove(0);
+        }
+        (1..words.len()).rev().find_map(|k| {
+            let name = words[..k].join(" ");
+            let names_you = words[k..].iter().any(|w| {
+                let w = lower(w.trim_matches(|c: char| !c.is_alphanumeric()));
+                w == "you" || w == "your"
+            });
+            (names_you && self.is_monster(&name)).then(|| self.as_named(&name))
+        })
+    }
+
+    /// A monster's name as the game data writes it, when it's one exactly; else as the line
+    /// had it, without the capital the start of a sentence gave it (`Kobold swings ...`).
+    fn as_named(&self, name: &str) -> String {
+        if let Some(m) = self
+            .set
+            .monsters
+            .iter()
+            .find(|m| m.eq_ignore_ascii_case(name))
+        {
+            return m.clone();
+        }
+        let mut c = name.chars();
+        c.next()
+            .map(|f| f.to_lowercase().chain(c).collect())
+            .unwrap_or_default()
+    }
+
+    /// `name` attacks the bot: on the roster if it wasn't seen arriving, and an attacker for
+    /// `fight_back`.
+    fn attacked(&mut self, name: &str, now: Instant) {
+        if self.here(name).is_none() && self.is_monster(name) {
+            self.roster.push(name.to_owned());
+        }
+        self.attacked_by(name, now);
+    }
+
     fn here(&self, name: &str) -> Option<String> {
         self.roster
             .iter()
@@ -491,10 +544,14 @@ impl Combat {
                 }
                 self.leader_target = Some((target.clone(), now));
             }
-            // A monster walking in, in its own words (#105).
+            // `<monster> moves to attack you!` (#85).
+            Item::Event(Event::AttacksYou { who }) => self.attacked(&who.clone(), now),
+            // A monster walking in, in its own words (#105); one attacking the bot (#85).
             Item::Text(line) => {
                 if let Some(name) = self.arrival(line) {
                     self.roster.push(name);
+                } else if let Some(name) = self.attacker(line) {
+                    self.attacked(&name, now);
                 } else if let Some(name) = self.refused(line) {
                     self.gone(&name);
                 } else {
