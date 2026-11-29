@@ -515,6 +515,8 @@ impl Server {
             melee: c.combat.melee.clone(),
             spell_costs,
             monsters,
+            // The rooms' keepers, from the compiled room files: never a glob's target (#89).
+            keepers: self.places().keepers(),
             leader_target_stale: self.config.stale.target,
             round: ROUND,
             by_level: c.combat.by_level.clone(),
@@ -666,6 +668,7 @@ impl Server {
             gd: gd.as_ref(),
             main_character: self.config.main_character.as_deref(),
             routine: routine.as_ref(),
+            keepers_known: !self.places().keepers().is_empty(),
         };
         findings::character(c, &format!("characters/{}.yaml", c.name), &facts)
     }

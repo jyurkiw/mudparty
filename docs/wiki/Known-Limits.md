@@ -5,7 +5,7 @@ What mudparty doesn't do yet, and the open issues worth knowing about while you 
 | What | Why it matters | Issue |
 |---|---|---|
 | `fight_back` rarely fires | It answers only `<monster> moves to attack you!`; most attacks print the monster's own words. Name monsters in `priority` instead. | [#85](https://github.com/jyurkiw/mudparty/issues/85) |
-| `priority: ["*"]` attacks shopkeepers | Shopkeepers and guards are monsters to the game. Name the monsters a bot should fight. | [#89](https://github.com/jyurkiw/mudparty/issues/89) |
+| `priority: ["*"]` attacks shopkeepers when no room files are compiled | Keepers are known from the compiled room files. Run `places compile`, or name the monsters. | [#89](https://github.com/jyurkiw/mudparty/issues/89) |
 | `rest.start_when_any` defaults to nothing | A bot with no start line never rests by itself. | |
 | Editing a running bot's file | Saving applies only a new `statline`; for the rest, press ↻ on its card (it applies without a logoff, at the next safe point). A changed `login` still logs the bot off and on. | |
 | An attack sent twice | Just after `*Combat Engaged*`, now and then, which turns combat off for a moment. Kills still happen. | [#87](https://github.com/jyurkiw/mudparty/issues/87) |

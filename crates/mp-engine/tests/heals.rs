@@ -67,6 +67,7 @@ fn cleric(heals: Vec<HealRule>) -> CombatSettings {
         ]
         .into(),
         monsters: vec![s("kobold")],
+        keepers: Vec::new(),
         leader_target_stale: Duration::from_secs(6),
         round: Duration::from_secs(5),
         routine: None,

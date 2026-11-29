@@ -1086,6 +1086,15 @@ impl Places {
             .collect()
     }
 
+    /// Every room's keeper (#89): the monster that stands in it, a shopkeeper, guard or
+    /// boss, once each.
+    pub fn keepers(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.rooms.iter().filter_map(|f| f.boss.clone()).collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
     /// The rooms the local files say every walk keeps out of (#158).
     pub fn avoided(&self) -> &BTreeSet<(u32, u32)> {
         &self.avoided

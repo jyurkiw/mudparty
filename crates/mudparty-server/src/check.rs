@@ -266,6 +266,7 @@ impl World<'_> {
             gd: Some(self.gd),
             main_character: self.main_character,
             routine: routine.as_ref(),
+            keepers_known: !self.places.keepers().is_empty(),
         };
         let name = out.name(file);
         out.findings.extend(findings::character(&c, &name, &facts));

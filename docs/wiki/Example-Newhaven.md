@@ -40,8 +40,8 @@ login:
     - { wait: "[MAJORMUD]:", send: "E" }
 combat:
   # What the routine sends it to kill, then Newhaven's arena and dungeon monsters by
-  # name ("large acid slime" fits "*acid slime"). Not `"*"`, which would attack the
-  # shopkeepers too.
+  # name ("large acid slime" fits "*acid slime"). `"*"` would do too: a glob never
+  # picks a room's keeper, such as a shopkeeper (#89).
   targeting:
     - kill_order
     - priority:
