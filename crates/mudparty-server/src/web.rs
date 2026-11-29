@@ -27,7 +27,8 @@
 //!   `edit_conflict` (`rev`, `yaml`), or `edit_checked` when refused; `edit_choices` by
 //!   `choices`. A refusal is a `result` whose `order` names the message (`edit_open`, …), so
 //!   the page's editor knows it as its own (#111);
-//! - `/editor.js`, the editor's logic (#111), apart from the page so Node can test it.
+//! - `/editor.js`, the editor's logic (#111), and `/bars.js`, the HP and MP bars' (#96),
+//!   apart from the page so Node can test them.
 //!
 //! There is no login, so the page is served on loopback only.
 
@@ -53,6 +54,8 @@ use tokio::sync::broadcast::error::RecvError;
 const PAGE: &str = include_str!("../static/index.html");
 /// The character editor's logic (#111), apart from the page so Node can test it.
 const EDITOR_JS: &str = include_str!("../static/editor.js");
+/// The HP and MP bars' reckoning (#96), likewise.
+const BARS_JS: &str = include_str!("../static/bars.js");
 
 /// The least time between two `party` messages on one feed.
 const THROTTLE: Duration = Duration::from_millis(250);
@@ -73,6 +76,15 @@ pub async fn serve(server: Arc<Server>, addr: SocketAddr) -> anyhow::Result<Sock
                 (
                     [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
                     EDITOR_JS,
+                )
+            }),
+        )
+        .route(
+            "/bars.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    BARS_JS,
                 )
             }),
         )

@@ -123,6 +123,29 @@ pub struct CardVitals {
     pub max_mp: Option<i32>,
     /// `standing`, `resting` or `meditating`.
     pub rest: &'static str,
+    /// `sheet` when a maximum the prompt doesn't show was read off the character sheet
+    /// (#96); none when every maximum shown is the prompt's own.
+    pub max_from: Option<&'static str>,
+}
+
+/// Fills a maximum the prompt doesn't show from the character sheet's (#96), marking it as
+/// from the sheet. The prompt's own always wins, and an MP maximum is filled only when the
+/// prompt shows MP at all. Without a sheet the maximum stays unknown: never guessed.
+pub fn fill_max(v: &mut CardVitals, sheet_max_hp: Option<i64>, sheet_max_mp: Option<i64>) {
+    let narrow = |n: Option<i64>| n.and_then(|n| i32::try_from(n).ok()).filter(|n| *n > 0);
+    if v.max_hp.is_none()
+        && let Some(m) = narrow(sheet_max_hp)
+    {
+        v.max_hp = Some(m);
+        v.max_from = Some("sheet");
+    }
+    if v.mp.is_some()
+        && v.max_mp.is_none()
+        && let Some(m) = narrow(sheet_max_mp)
+    {
+        v.max_mp = Some(m);
+        v.max_from = Some("sheet");
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -328,7 +351,10 @@ impl Card {
                 }
                 self.state = Some(s.clone());
             }
-            Report::Vitals(v) => self.vitals = Some(vitals(v)),
+            Report::Vitals(v) => {
+                self.vitals = Some(vitals(v));
+                self.fill_max();
+            }
             Report::ConfigWaiting { rev } => {
                 self.event(format!(
                     "config {} waits for a safe point",
@@ -361,7 +387,10 @@ impl Card {
             }
             // For the page that asked, and the text history: not the card.
             Report::Captured(_) | Report::History(_) => {}
-            Report::Sheet(SheetPart::Status(s)) => self.sheet.status = Some((**s).clone()),
+            Report::Sheet(SheetPart::Status(s)) => {
+                self.sheet.status = Some((**s).clone());
+                self.fill_max();
+            }
             Report::Sheet(SheetPart::Inventory(i)) => {
                 self.sheet.coins_room = i.coins_room();
                 self.sheet.coins_value = Some(i.coins.copper_value());
@@ -411,6 +440,15 @@ impl Card {
         self.refresh();
     }
 
+    /// The sheet's maximums, where the prompt shows none (#96).
+    fn fill_max(&mut self) {
+        let Some(v) = &mut self.vitals else { return };
+        let st = self.sheet.status.as_ref();
+        let hp = st.map(|s| s.max_hp);
+        let mp = st.and_then(|s| s.magic.as_ref()).map(|m| m.max_mp);
+        fill_max(v, hp, mp);
+    }
+
     fn refresh(&mut self) {
         self.mode = match (&self.state, self.running) {
             (_, false) => "offline",
@@ -449,6 +487,7 @@ fn vitals(v: &Vitals) -> CardVitals {
             Rest::Resting => "resting",
             Rest::Meditating => "meditating",
         },
+        max_from: None,
     }
 }
 

@@ -87,4 +87,7 @@ async fn the_page_loads_the_editor_script_the_server_serves() {
         "{js}"
     );
     assert!(js.contains("class EditorSession"), "{js}");
+    assert!(page.contains("<script src=\"bars.js\"></script>"), "{page}");
+    let bars = get(addr, "/bars.js").await;
+    assert!(bars.contains("function barFill"), "{bars}");
 }
