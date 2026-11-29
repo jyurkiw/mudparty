@@ -73,6 +73,7 @@ With nobody in play, Status says so and links to Characters.
 | Control | Does |
 |---|---|
 | **↻** (right of the activity pill) | Reads its file again. See [reloading a file](#reloading-a-file). |
+| **Edit** | Opens its file in the editor. See [editing a file](#editing-a-file). |
 | red **✕** (right of ↻) | Logs it out; on a card kept after it went offline by itself, takes the card off Status. A character played in MudPlay has none: log it out there. |
 | **Wait** / **Ok** | A hold, as `@wait` and `@ok` (held by `web`). |
 | **Pause** / **Go on** | Pauses movement, automation and the routine, as `@stop`; and goes on, as `@rego`. |
@@ -99,6 +100,17 @@ The server watches `characters/`: an edited file shows on its card at once, with
 After taking a change, the bot presses Enter to see the room again, so the new settings act at once.
 
 Anything wrong refuses the reload, says why on the card, and leaves a running bot as it was: a file that doesn't read or has a problem, a character played in MudPlay, or a bot that couldn't log in again (no `login`, or no password). `secrets.yaml` is read again at every login, so a password added by hand needs no restart of the server.
+
+### Editing a file
+
+**Edit**, on a card or on a row of the Characters page, opens the character's file in a modal. Characters that can't log in yet have an Edit button too, so you can fix a file that doesn't read. Its **YAML tab** is the whole file as text:
+
+- **Checked as you type.** A moment after you stop typing, the server reads the file as it would and runs `check` on it. Problems (the file doesn't read, a place no walk reaches, an item no shop sells) are listed under the text, each at its setting, and block the save. The validator's findings (errors, warnings and notes, as [Checking Your Files](Checking-Your-Files#traps-findings-by-level) lists them) show too, but don't block it.
+- **Saved as typed**, comments and all, with **Save** or Ctrl+S. Tab puts in two spaces. The card shows the new file at once; a running bot takes it on its card's ↻.
+- **Changed on disk meanwhile.** If the file changed since you opened it, the save is refused and both versions are shown side by side: **Load theirs** drops what you typed, and **Keep mine** saves over the file as it is now.
+- Closing with unsaved changes asks first.
+
+The other tabs (forms for each part of the file) and **New character** are coming ([#112](https://github.com/jyurkiw/mudparty/issues/112), [#113](https://github.com/jyurkiw/mudparty/issues/113)).
 
 ### The sheet
 

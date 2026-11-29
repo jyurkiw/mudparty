@@ -2637,7 +2637,10 @@ It's sent once when the editor opens.
 1. The server's editing messages: open, check, save with the revision and the password,
    and the choices (#110).
 2. The YAML tab: open, check as typed, save (#111). It's useful alone, since it covers
-   every setting.
+   every setting. *As built:* the editor's logic is `static/editor.js` (`EditorSession`),
+   served at `/editor.js`, kept apart from the page's drawing so Node's own test runner
+   tests it (`tests/page/*.test.js`, run by `tests/page.rs`, skipped where Node isn't
+   installed). Each change is numbered, so a check answering older text is dropped.
 3. The form tabs, in this order: Character, Login, Combat (the one that most needs help),
    Rest, Party, Gear, Routine (#112).
 4. New character, with the unfiled characters from silvermere's database (#113).

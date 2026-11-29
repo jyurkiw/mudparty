@@ -139,6 +139,22 @@
   table.items td.acts button, .give select { margin-left: 4px; }
   .give select { font: inherit; padding: 1px 2px; border: 1px solid var(--line); border-radius: 4px;
                  background: var(--card); color: var(--ink); }
+  /* The character editor (#111): a modal from a card's Edit, its YAML tab. */
+  dialog#editor { border: 1px solid var(--line); border-radius: 8px; padding: 0;
+                  background: var(--card); color: var(--ink); width: min(980px, 96vw); }
+  dialog#editor::backdrop { background: rgba(0, 0, 0, .35); }
+  .yaml-panes { display: flex; gap: 8px; }
+  .yaml-panes > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  textarea.yaml { width: 100%; box-sizing: border-box; height: min(58vh, 520px); resize: vertical;
+                  font: 13px/1.4 ui-monospace, Consolas, "Courier New", monospace; tab-size: 2;
+                  padding: 8px; border: 1px solid var(--line); border-radius: 6px;
+                  background: var(--bg); color: var(--ink); white-space: pre; }
+  textarea.yaml[readonly] { opacity: .8; }
+  .found { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+  .found .problem { color: var(--warn); font-weight: 600; }
+  .found .field { font-family: ui-monospace, Consolas, monospace; }
+  .editor-foot { display: flex; gap: 8px; align-items: center; }
+  .editor-foot .state { margin-right: auto; }
 </style>
 </head>
 <body>
@@ -157,6 +173,8 @@
 <dialog id="sheet"></dialog>
 <dialog id="text"></dialog>
 <dialog id="history"></dialog>
+<dialog id="editor"></dialog>
+<script src="editor.js"></script>
 <script>
 "use strict";
 let ws;
@@ -502,6 +520,7 @@ function card(m) {
   ] : [el("div", { class: "note" },
     m.main ? "Played in MudPlay, through the proxy." : "No login: can't run as a bot.")];
   controls.unshift(el("div", { class: "row" },
+    el("button", { onclick: () => openEditor(m.name) }, "Edit"),
     el("button", { onclick: () => openSheet(m.name, "stats") }, "Sheet"),
     el("button", { onclick: () => openHistory(m.name) }, "History"),
     m.sheet.status ? el("span", { class: "note" },
@@ -515,7 +534,7 @@ function card(m) {
       el("span", { class: "mode " + m.mode }, m.mode.replace("_", " ")),
       el("button", {
         class: "reload",
-        title: m.running ? "Reload the character file: the bot restarts on it"
+        title: m.running ? "Reload the character file: the bot takes it without logging off"
                          : "Reload the character file",
         "aria-label": "Reload the character file",
         onclick: () => order(m.name, { order: "reload" }),
@@ -533,6 +552,104 @@ function card(m) {
     m.last_position ? el("div", { class: "note" }, lastSeen(m.last_position)) : null,
     ...badges,
     ...controls);
+}
+
+// The character editor (#111, design §16): a modal whose YAML tab edits the file as text.
+// EditorSession (editor.js) holds the logic; this draws it and keeps the text box's caret.
+const editorBox = document.getElementById("editor");
+const editor = new EditorSession({
+  send: (m) => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); },
+  later: (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
+  changed: () => drawEditor(),
+});
+
+function openEditor(name) {
+  editor.open(name);
+  if (!editorBox.open) editorBox.showModal();
+}
+
+// Escape and ✕ ask first when there are unsaved changes.
+function closeEditor() {
+  if (!editor.mayClose() && !confirm("Close the editor and lose your changes?")) return;
+  editor.close();
+  editorBox.close();
+}
+editorBox.addEventListener("cancel", (e) => { e.preventDefault(); closeEditor(); });
+
+/// What the editor's footer says of where it stands.
+function editorStatus(st) {
+  switch (st.status) {
+    case "opening": return "opening…";
+    case "checking": return "checking…";
+    case "saving": return "saving…";
+    case "saved": return "saved";
+    case "conflict": return "the file changed on disk since you opened it";
+    case "failed": return st.error || "couldn't open the file";
+    default:
+      if (st.error) return st.error;
+      if (!st.checked) return "changed; checking in a moment";
+      if (st.problems.length) return "fix the problems to save";
+      return st.dirty ? "ready to save" : "no changes";
+  }
+}
+
+function drawEditor() {
+  const st = editor.state();
+  if (!st) { editorBox.replaceChildren(); return; }
+  // The text box is kept across redraws, so typing keeps its caret and scroll.
+  let mine = editorBox.querySelector("textarea.mine");
+  if (!mine) {
+    mine = el("textarea", { class: "yaml mine", spellcheck: "false", "aria-label": "The file as YAML" });
+    mine.addEventListener("input", () => editor.type(mine.value));
+    mine.addEventListener("keydown", (e) => {
+      // Tab puts in two spaces, as YAML wants, rather than leaving the box.
+      if (e.key === "Tab" && !e.shiftKey) {
+        e.preventDefault();
+        mine.setRangeText("  ", mine.selectionStart, mine.selectionEnd, "end");
+        editor.type(mine.value);
+      }
+      if (e.key === "s" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); editor.save(); }
+    });
+  }
+  // Redrawing moves the box, which loses its focus, caret and scroll: keep them.
+  const focused = document.activeElement === mine;
+  const [from, to, top] = [mine.selectionStart, mine.selectionEnd, mine.scrollTop];
+  if (mine.value !== st.yaml) mine.value = st.yaml;
+  mine.disabled = st.status === "opening" || st.status === "failed";
+  const panes = [el("div", {}, st.theirs != null ? el("div", { class: "note" }, "Yours") : null, mine)];
+  if (st.theirs != null) {
+    panes.push(el("div", {}, el("div", { class: "note" }, "On disk now"),
+      el("textarea", { class: "yaml", readonly: true, spellcheck: "false" }, st.theirs)));
+  }
+  const found = el("div", { class: "found" },
+    ...st.problems.map((p) => el("div", { class: "problem" },
+      "problem: ", p.field ? el("span", { class: "field" }, p.field + ": ") : null, p.why)),
+    ...st.findings.map((f) => el("div", { class: f.level === "note" ? "note" : "badge" },
+      `${f.level}: `, f.field ? el("span", { class: "field" }, f.field + ": ") : null, f.why)));
+  const conflictActs = st.theirs != null ? [
+    el("button", { onclick: () => editor.takeTheirs() }, "Load theirs"),
+    el("button", { onclick: () => editor.keepMine() }, "Keep mine"),
+  ] : [];
+  editorBox.replaceChildren(
+    el("div", { class: "sheet-head" },
+      el("span", { class: "name" }, st.name),
+      el("span", { class: "note" }, `characters/${st.name}.yaml`),
+      el("button", { class: "close", onclick: closeEditor, "aria-label": "Close" }, "✕")),
+    el("div", { class: "sheet-body" },
+      st.comments ? el("div", { class: "note" },
+        "This file has comments. The YAML tab keeps them; saving from a form would not.") : null,
+      el("div", { class: "yaml-panes" }, ...panes),
+      found,
+      el("div", { class: "editor-foot" },
+        el("span", { class: "state note" }, editorStatus(st)),
+        ...conflictActs,
+        el("button", { disabled: !st.canSave, onclick: () => editor.save(),
+                       title: "Save (Ctrl+S)" }, "Save"))));
+  if (focused) {
+    mine.focus();
+    mine.setSelectionRange(from, to);
+  }
+  mine.scrollTop = top;
 }
 
 // The text history (the card's History button): chat, fights, comings and goings, and the
@@ -736,6 +853,8 @@ function who(m, p, parties) {
     traps(m),
     el("span", { class: "mode " + m.mode }, m.mode.replace("_", " ")),
     act,
+    el("button", { class: "edit", onclick: () => openEditor(m.name),
+                   title: `Edit characters/${m.name}.yaml` }, "Edit"),
     moveMenu(m.name, p ? p.file : null, parties),
     later);
 }
@@ -820,7 +939,9 @@ function drawCharacters(members, parties) {
   const cant = rest.length ? el("div", { class: "note" }, "Can't log in yet: ",
     ...rest.flatMap((m, i) => [i ? " · " : null,
       el("span", Object.assign({ class: "cant", title: "Drag into a party" }, drag(m.name)),
-        `${m.name} (${cantLogIn(m)})`)])) : null;
+        `${m.name} (${cantLogIn(m)}) `,
+        el("button", { class: "edit", onclick: () => openEditor(m.name),
+                       title: `Edit characters/${m.name}.yaml` }, "Edit"))])) : null;
   characters.replaceChildren(head, box, pool, cant);
   const input = characters.querySelector("input.rename");
   if (input) input.focus();
@@ -855,6 +976,7 @@ function connect() {
   ws.onopen = () => { link.textContent = "connected"; link.className = ""; };
   ws.onmessage = (e) => {
     const msg = JSON.parse(e.data);
+    if (editor.onMessage(msg)) return;
     if (msg.type === "party") render(msg);
     else if (msg.type === "captured") onCaptured(msg);
     else if (msg.type === "history") onHistory(msg);
