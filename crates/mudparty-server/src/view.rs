@@ -104,6 +104,8 @@ pub struct CardSheet {
     pub banked: Option<u64>,
     /// What it holds as the party's banker for members not in the room (#100).
     pub held: Vec<Purchase>,
+    /// What it carries as the party's banker to sell at the next shop that buys it (#100).
+    pub to_sell: Vec<String>,
 }
 
 /// Experience, as the XP bar shows it.
@@ -362,7 +364,9 @@ impl Card {
             Report::Note(note) => self.event(note.clone()),
             Report::Banked(c) => self.sheet.banked = Some(*c),
             // The server acts on it; nothing on the card.
-            Report::BankAsked | Report::ShopAsked | Report::Handed { .. } => {}
+            Report::BankAsked | Report::ShopAsked | Report::Handed { .. } | Report::SoldDone(_) => {
+            }
+            Report::GotItem { from, item } => self.event(format!("got {item} from {from}")),
             Report::Held(held) => self.sheet.held = held.clone(),
             Report::ConfigWaiting { rev } => {
                 self.event(format!(

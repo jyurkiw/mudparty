@@ -168,6 +168,17 @@ keys = ["give_forbidden"]
 re = '^You may not give that item away!$'
 
 [[pattern]]
+event = "Sold"
+keys = ["shop_sold"]
+re = '^You sold (?P<item>.+) for (?P<n>\d+) \S+(?: \S+)?\.$'
+numbers = ["n"]
+
+[[pattern]]
+event = "SellRefused"
+keys = ["shop_cannot_sell", "shop_dont_have", "shop_may_not_sell", "shop_gang_no_sell"]
+re = '''^(?P<text>You cannot sell .+ here\.|You don't have .+ to sell!|You may not sell that item!|You may not sell items to a gang shop\.)$'''
+
+[[pattern]]
 event = "Deposited"
 keys = ["bank_deposit"]
 re = '^You deposit (?P<coins>.+)\.$'

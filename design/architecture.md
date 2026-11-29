@@ -2559,9 +2559,13 @@ Selling loot by itself waits for a rule saying what to keep.
    errand's `Equipper` without the buy). The server works out the wants (`wants_here`:
    `gear:` items the shop sells that the inventory sheet doesn't show) and sends them as
    `Command::Shop` when the banker comes into the shop or a member's sheet arrives while
-   it's there, each want once a visit (`shop_asked`); `Order::Shop` and `@shop` too. Not
-   yet: selling, a banker played in MudPlay, and a routine's `gear` rule asking the banker
-   in place of buying for itself.
+   it's there, each want once a visit (`shop_asked`); `Order::Shop` and `@shop` too. *Selling:*
+   `Order::Sell` has the member give the item to the banker (same room only), onto the
+   banker's list (`to_sell`). When the banker reports it got the item
+   (`Report::GotItem`), or comes into a shop, the list items that shop sells go out as
+   `Command::Sell`, sold before any buying; `Report::SoldDone` takes them off. Not yet:
+   a banker played in MudPlay, and a routine's `gear` rule asking the banker in place of
+   buying for itself.
 6. The sheet's item actions (#101).
 
 They're web interface work, in 1.1 with #95's. Picking up coins is #102 (Later).

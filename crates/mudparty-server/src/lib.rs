@@ -169,6 +169,9 @@ pub enum Order {
     /// Shopping (#100): for the party's banker, in a shop. Buys each member's wanted gear
     /// the shop sells, cheapest first, and gives it to its owner.
     Shop,
+    /// Sell an item carried (#100): the member gives it to its party's banker, in the same
+    /// room, who sells it at its own price at the next shop that buys it.
+    Sell { item: String },
     /// Send `line` and give the page its output, under the page's `id` (`help strength`,
     /// `look club`). Played in MudPlay, the line is injected.
     Capture { id: String, line: String },
@@ -239,6 +242,8 @@ pub struct Server {
     /// Each banker's shop visit (#100): the room, and the wants already sent there, so a
     /// sheet read late doesn't buy one twice.
     shop_asked: Mutex<BTreeMap<String, ShopVisit>>,
+    /// Each banker's items to sell at the next shop that buys them (#100).
+    to_sell: Mutex<BTreeMap<String, Vec<String>>>,
 }
 
 impl Server {
@@ -301,6 +306,7 @@ impl Server {
             me: Mutex::new(Weak::new()),
             told_banker: Mutex::new(BTreeMap::new()),
             shop_asked: Mutex::new(BTreeMap::new()),
+            to_sell: Mutex::new(BTreeMap::new()),
         });
         *server.me.lock().expect("me lock") = Arc::downgrade(&server);
         if let Some(e) = history_error {
@@ -665,6 +671,7 @@ impl Server {
                 self.record("bank_run", json!({"character": name, "by": "order"}));
                 Command::BankRun { keeps }
             }
+            Order::Sell { item } => return self.sell(name, &item),
             Order::Shop => {
                 if self.banker_keeps(name).is_none() {
                     return Err(format!("{name} isn't its party's banker"));
@@ -1208,6 +1215,21 @@ impl Server {
                 if matches!(report, Report::Sheet(_)) {
                     me.shop_for_sheet(&who);
                 }
+                // The banker has a member's item to sell (#100): sold here if this shop buys it.
+                if let Report::GotItem { item, .. } = &report
+                    && me
+                        .to_sell
+                        .lock()
+                        .expect("sell lock")
+                        .get(&who)
+                        .is_some_and(|l| l.iter().any(|i| i.eq_ignore_ascii_case(item)))
+                {
+                    me.sell_here(&who);
+                }
+                // Sold, or refused: off the list (#100).
+                if let Report::SoldDone(items) = &report {
+                    me.sold(&who, items);
+                }
                 // The banker gave a member its gear (#100): the member puts it on.
                 if let Report::Handed { owner, item } = &report {
                     me.put_on(owner, item);
@@ -1419,6 +1441,8 @@ impl Server {
         if here.is_none() || here == was || self.banker_keeps(name).is_none() {
             return;
         }
+        // Sell first: what's on the list and bought here.
+        self.sell_here(name);
         // A new visit: nothing asked for here yet.
         self.shop_asked
             .lock()
@@ -1450,6 +1474,110 @@ impl Server {
             .expect("cards lock")
             .get(name)
             .and_then(|c| c.room.as_ref().map(|r| (r.map, r.room)))
+    }
+
+    /// The sell order (#100): `name` gives `item` to its party's banker, who sells it at
+    /// the next shop that buys it; the banker's own item goes straight on its list.
+    fn sell(&self, name: &str, item: &str) -> Result<String, String> {
+        let item = item.trim();
+        let carried = self
+            .cards
+            .lock()
+            .expect("cards lock")
+            .get(name)
+            .and_then(|c| c.sheet.inventory.clone())
+            .is_some_and(|i| i.items.iter().any(|x| x.name.eq_ignore_ascii_case(item)));
+        if !carried {
+            return Err(format!("{name} doesn't carry {item}"));
+        }
+        let Some(banker) = self.parties().into_iter().find_map(|p| {
+            p.money.as_ref()?;
+            let b = p.banker.as_ref()?.name.clone();
+            p.members.iter().any(|m| m == name).then_some(b)
+        }) else {
+            return Err(format!("{name}'s party has no banker to sell for it"));
+        };
+        if banker != name {
+            if self.room_of(&banker).is_none() || self.room_of(&banker) != self.room_of(name) {
+                return Err(format!(
+                    "{banker}, the banker, isn't in the room with {name}"
+                ));
+            }
+            let bots = self.bots.lock().expect("bots lock");
+            let Some(b) = bots.get(name) else {
+                return Err(format!("{name} isn't running"));
+            };
+            b.handle.send(Command::Do(Effect::Send(format!(
+                "give {item} to {banker}"
+            ))));
+        }
+        let list = {
+            let mut lists = self.to_sell.lock().expect("sell lock");
+            let list = lists.entry(banker.clone()).or_default();
+            list.push(item.to_owned());
+            list.clone()
+        };
+        self.card(&banker, |c| c.sheet.to_sell = list);
+        self.record(
+            "sell",
+            json!({"character": name, "item": item, "banker": banker}),
+        );
+        // The banker's own item sells now; a member's once the banker has it.
+        if banker == name {
+            self.sell_here(&banker);
+        }
+        Ok(if banker == name {
+            format!("{name} sells {item} at the next shop that buys it")
+        } else {
+            format!("{name} gives {item} to {banker}, to sell")
+        })
+    }
+
+    /// The banker's list items this shop buys (a shop buys what it sells), to sell now.
+    fn sell_here(&self, banker: &str) {
+        let Some(key) = self.room_of(banker) else {
+            return;
+        };
+        let sells = self.places.sells(key);
+        let items: Vec<String> = self
+            .to_sell
+            .lock()
+            .expect("sell lock")
+            .get(banker)
+            .map(|l| {
+                l.iter()
+                    .filter(|i| sells.iter().any(|s| s.eq_ignore_ascii_case(i)))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        if items.is_empty() {
+            return;
+        }
+        if let Some(b) = self
+            .bots
+            .lock()
+            .expect("bots lock")
+            .get(banker)
+            .filter(|b| !b.seated)
+        {
+            b.handle.send(Command::Sell { items });
+        }
+    }
+
+    /// Sold, or refused: off the banker's list.
+    fn sold(&self, banker: &str, items: &[String]) {
+        let list = {
+            let mut lists = self.to_sell.lock().expect("sell lock");
+            let list = lists.entry(banker.to_owned()).or_default();
+            for item in items {
+                if let Some(i) = list.iter().position(|x| x.eq_ignore_ascii_case(item)) {
+                    list.remove(i);
+                }
+            }
+            list.clone()
+        };
+        self.card(banker, |c| c.sheet.to_sell = list);
     }
 
     /// Sends the banker the wants of this shop it hasn't been asked for on this visit.

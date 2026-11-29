@@ -295,3 +295,57 @@ fn an_unanswered_buy_is_given_up() {
         Some("buy club")
     );
 }
+
+#[test]
+fn it_sells_before_it_buys_so_the_money_is_there() {
+    let t = Instant::now();
+    let mut s = shopper();
+    s.sell(vec!["rusty dagger".into()], t);
+    s.start(vec![want("club", "Ermias")], t);
+    assert_eq!(s.next(t, true).as_deref(), Some("sell rusty dagger"));
+    assert_eq!(s.next(t, true), None, "one line at a time");
+    let notes = ev(
+        &mut s,
+        Event::Sold {
+            item: "rusty dagger".into(),
+            n: 12,
+        },
+        t,
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("sold rusty dagger for 12 copper")),
+        "{notes:?}"
+    );
+    assert_eq!(s.take_sold(), vec!["rusty dagger".to_owned()]);
+    assert_eq!(s.next(t, true).as_deref(), Some("list"));
+}
+
+#[test]
+fn a_refused_sale_is_said_and_done_with() {
+    let t = Instant::now();
+    let mut s = shopper();
+    s.sell(vec!["club".into(), "torch".into()], t);
+    assert_eq!(s.next(t, true).as_deref(), Some("sell club"));
+    let notes = ev(
+        &mut s,
+        Event::SellRefused {
+            text: "You cannot sell club here.".into(),
+        },
+        t,
+    );
+    assert!(
+        notes.iter().any(|n| n.contains("not selling club")),
+        "{notes:?}"
+    );
+    assert_eq!(
+        s.take_sold(),
+        vec!["club".to_owned()],
+        "off the list either way"
+    );
+    assert_eq!(s.next(t, true).as_deref(), Some("sell torch"));
+    // An unanswered sale is given up too.
+    assert_eq!(s.next(t + Duration::from_secs(11), true), None);
+    assert_eq!(s.take_sold(), vec!["torch".to_owned()]);
+}

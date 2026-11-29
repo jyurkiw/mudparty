@@ -262,6 +262,8 @@ pub enum Command {
     Shop { wants: Vec<Purchase> },
     /// Put on an item carried (#100): one the banker just gave it.
     PutOn { item: String, how: GearUse },
+    /// Selling (#100): the banker, in a shop that buys these, sells them before it buys.
+    Sell { items: Vec<String> },
     /// Attack this monster first, until it dies (`@kill`, the web page's kill box).
     Kill { target: String },
     /// An order from the web page, carried out as the @ command that does the same
@@ -351,6 +353,13 @@ pub enum Report {
     },
     /// What the banker has bought and holds for members not in the room (#100).
     Held(Vec<Purchase>),
+    /// Items the banker sold, or was refused (#100): off the party's list to sell.
+    SoldDone(Vec<String>),
+    /// Another character gave it an item (`<who> just gave you <item>.`, #100).
+    GotItem {
+        from: String,
+        item: String,
+    },
     /// A line the session sent to the game (never a password).
     Sent(String),
     /// Where joining the leader's party stands.
@@ -1759,6 +1768,18 @@ impl Runner {
                                 self.decision("shop", json!({"note": note}));
                                 self.report(Report::Note(note));
                             }
+                            if let Item::Event(Event::GotItem { who, item }) = &t.item {
+                                self.report(Report::GotItem {
+                                    from: who.clone(),
+                                    item: item.clone(),
+                                });
+                            }
+                            let sold = shopper.take_sold();
+                            if !sold.is_empty() {
+                                // The coins came: the sheet shows them.
+                                sheet_due = true;
+                                self.report(Report::SoldDone(sold));
+                            }
                             for p in shopper.take_handed() {
                                 self.report(Report::Handed {
                                     owner: p.owner,
@@ -1916,6 +1937,10 @@ impl Runner {
                         let items: Vec<String> = wants.iter().map(|w| format!("{} for {}", w.item, w.owner)).collect();
                         self.decision("shop", json!({"wants": items, "shopping": shopper.shopping()}));
                         shopper.start(wants, Instant::now());
+                    }
+                    Some(Command::Sell { items }) => {
+                        self.decision("sell", json!({"items": items}));
+                        shopper.sell(items, Instant::now());
                     }
                     Some(Command::PutOn { item, how }) => {
                         self.decision("put_on", json!({"item": item}));
@@ -2261,7 +2286,7 @@ async fn run_from(
                         Some(Command::BankRun { .. }) => {}
                         // No link: shopping starts again in the next shop; the item stays
                         // carried, for the gear errand or a hand to put on.
-                        Some(Command::Shop { .. } | Command::PutOn { .. }) => {}
+                        Some(Command::Shop { .. } | Command::PutOn { .. } | Command::Sell { .. }) => {}
                         // No link: the next one is built from the new file.
                         Some(Command::Apply(live)) => {
                             r.take_spec(&live);

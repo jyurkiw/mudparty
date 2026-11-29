@@ -46,6 +46,8 @@ enum Phase {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Step {
+    /// `sell` sent at this time.
+    Sell(String, Instant),
     /// `buy` sent at this time.
     Buy(Purchase, Instant),
     /// A give to send (none) or sent at this time.
@@ -74,6 +76,11 @@ pub struct Shopper {
     tried: BTreeSet<String>,
     /// When it last looked for an owner; none: look at once.
     last_look: Option<Instant>,
+    /// Items to sell here, the members' given it to sell (#100); selling comes before
+    /// buying, so the money is there.
+    selling: VecDeque<String>,
+    /// Sold, or refused: off the server's list, once asked.
+    sold: Vec<String>,
 }
 
 impl Shopper {
@@ -92,12 +99,15 @@ impl Shopper {
             also_here_seen: false,
             tried: BTreeSet::new(),
             last_look: None,
+            selling: VecDeque::new(),
+            sold: Vec::new(),
         }
     }
 
     /// Starts shopping for `wants` here; shopping under way goes on as it was.
     pub fn start(&mut self, wants: Vec<Purchase>, _now: Instant) {
-        if self.shopping() {
+        // Only buying under way stops it; selling waiting is no matter.
+        if self.phase != Phase::Idle || matches!(self.step, Some(Step::Buy(..))) {
             return;
         }
         // What's already bought and held isn't bought again.
@@ -110,9 +120,27 @@ impl Shopper {
         self.phase = Phase::List;
     }
 
-    /// Reading the list or buying.
+    /// Items to sell here; what's already waiting to be sold isn't added twice.
+    pub fn sell(&mut self, items: Vec<String>, _now: Instant) {
+        for item in items {
+            let waiting = self.selling.iter().any(|i| i.eq_ignore_ascii_case(&item))
+                || matches!(&self.step, Some(Step::Sell(i, _)) if i.eq_ignore_ascii_case(&item));
+            if !waiting {
+                self.selling.push_back(item);
+            }
+        }
+    }
+
+    /// The items sold or refused since last asked, once.
+    pub fn take_sold(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.sold)
+    }
+
+    /// Selling, reading the list or buying.
     pub fn shopping(&self) -> bool {
-        self.phase != Phase::Idle || matches!(self.step, Some(Step::Buy(..)))
+        self.phase != Phase::Idle
+            || !self.selling.is_empty()
+            || matches!(self.step, Some(Step::Buy(..) | Step::Sell(..)))
     }
 
     /// The last list's prices in copper, by item.
@@ -197,6 +225,19 @@ impl Shopper {
                     )];
                 }
             }
+            Event::Sold { item, n } => {
+                if let Some(Step::Sell(i, _)) = self.step.take() {
+                    self.sold.push(i);
+                }
+                return vec![format!("sold {item} for {n} copper")];
+            }
+            Event::SellRefused { text } => {
+                if let Some(Step::Sell(i, _)) = self.step.take() {
+                    let note = format!("not selling {i}: {text}");
+                    self.sold.push(i);
+                    return vec![note];
+                }
+            }
             Event::BuyRefused { text } => {
                 if let Some(Step::Buy(p, _)) = self.step.take() {
                     return vec![format!("not buying {} for {}: {text}", p.item, p.owner)];
@@ -266,16 +307,23 @@ impl Shopper {
                 *at = Some(now);
                 return Some(format!("give {} to {}", p.item, p.owner));
             }
-            Some(Step::Buy(_, at)) | Some(Step::Give(_, Some(at))) => {
+            Some(Step::Buy(_, at)) | Some(Step::Give(_, Some(at))) | Some(Step::Sell(_, at)) => {
                 if now.duration_since(*at) < self.set.retry {
                     return None;
                 }
-                if let Some(Step::Give(p, _)) = self.step.take() {
-                    self.held.push(p);
+                match self.step.take() {
+                    Some(Step::Give(p, _)) => self.held.push(p),
+                    Some(Step::Sell(i, _)) => self.sold.push(i),
+                    _ => {}
                 }
-                self.step = None;
             }
             None => {}
+        }
+        // Selling first: the money is there for the buying.
+        if let Some(item) = self.selling.pop_front() {
+            let line = format!("sell {item}");
+            self.step = Some(Step::Sell(item, now));
+            return Some(line);
         }
         match self.phase {
             Phase::List => {
