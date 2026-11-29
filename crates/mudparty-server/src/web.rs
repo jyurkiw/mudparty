@@ -25,7 +25,9 @@
 //!   `config`) by `edit_checked` (`problems`, `findings`, `yaml`); `edit_save` (`name`,
 //!   `rev` or none for a new file, `yaml` or `config`, `password`) by `edit_saved` (`rev`),
 //!   `edit_conflict` (`rev`, `yaml`), or `edit_checked` when refused; `edit_choices` by
-//!   `choices`.
+//!   `choices`. A refusal is a `result` whose `order` names the message (`edit_open`, …), so
+//!   the page's editor knows it as its own (#111);
+//! - `/editor.js`, the editor's logic (#111), apart from the page so Node can test it.
 //!
 //! There is no login, so the page is served on loopback only.
 
@@ -37,6 +39,7 @@ use anyhow::bail;
 use axum::Router;
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::http::header;
 use axum::response::{Html, Response};
 use axum::routing::get;
 use serde_json::{Value, json};
@@ -48,6 +51,8 @@ use tokio::sync::broadcast::error::RecvError;
 
 /// The page: HTML and a small script, no build step.
 const PAGE: &str = include_str!("../static/index.html");
+/// The character editor's logic (#111), apart from the page so Node can test it.
+const EDITOR_JS: &str = include_str!("../static/editor.js");
 
 /// The least time between two `party` messages on one feed.
 const THROTTLE: Duration = Duration::from_millis(250);
@@ -62,6 +67,15 @@ pub async fn serve(server: Arc<Server>, addr: SocketAddr) -> anyhow::Result<Sock
     let bound = listener.local_addr()?;
     let app = Router::new()
         .route("/", get(|| async { Html(PAGE) }))
+        .route(
+            "/editor.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    EDITOR_JS,
+                )
+            }),
+        )
         .route("/ws/ui", get(upgrade))
         .with_state(server);
     tokio::spawn(async move { axum::serve(listener, app).await });
@@ -178,19 +192,22 @@ fn handle(server: &Arc<Server>, text: &str) -> Value {
     if msg.remove("v") != Some(json!(1)) {
         return result(&name, Err("unknown version; this server speaks v 1".into()));
     }
+    // An editor message's refusal says which message it answers, so the page's editor
+    // knows it's its own (#111).
+    let edit_refused = |kind: &str, why: String| json!({"v": 1, "type": "result", "name": name, "ok": false, "order": kind, "message": why});
     match msg.remove("type").as_ref().and_then(Value::as_str) {
         Some("order") => {}
         // The character editor (#110, design §16).
         Some("edit_open") => {
             return match server.edit_open(&name) {
                 Ok(o) => edit_json("edit", &name, &o),
-                Err(e) => result(&name, Err(e)),
+                Err(e) => edit_refused("edit_open", e),
             };
         }
         Some("edit_check") => {
             return match edit_input(&msg).and_then(|i| server.edit_check(&name, i)) {
                 Ok(c) => edit_json("edit_checked", &name, &c),
-                Err(e) => result(&name, Err(e)),
+                Err(e) => edit_refused("edit_check", e),
             };
         }
         Some("edit_save") => {
@@ -207,13 +224,13 @@ fn handle(server: &Arc<Server>, text: &str) -> Value {
                     json!({"v": 1, "type": "edit_conflict", "name": name, "rev": rev, "yaml": yaml})
                 }
                 Ok(Saved::Refused(c)) => edit_json("edit_checked", &name, &c),
-                Err(e) => result(&name, Err(e)),
+                Err(e) => edit_refused("edit_save", e),
             };
         }
         Some("edit_choices") => {
             return match server.edit_choices() {
                 Ok(c) => edit_json("choices", &name, &c),
-                Err(e) => result(&name, Err(e)),
+                Err(e) => edit_refused("edit_choices", e),
             };
         }
         // The text history after a line, for the card's History modal.
