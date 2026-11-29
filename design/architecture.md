@@ -2306,6 +2306,12 @@ web page needs one too (user).
      circuit a bot is running.
   3. *Editing (1.2, #71):* click a room to make it a lair, a waypoint or avoided,
      which is how MudPlay sets lairs and loops. The map becomes the script editor.
+- *As built, step 1 (#69):* `mp-data` `layout.rs` (`layout`, over an exits lookup: cells
+  with `x`, `y`, `level`, `up`/`down`, exits marked `stub`, `bent` or `beyond`);
+  `mudparty-server` `map.rs` (`build`, `MapCache`) and `GET /map`; the walker's `route`,
+  reported as `Report::Route` and kept on the card; the page's Map view (`static/map.js`
+  for the reckoning, SVG for the drawing). Not yet: re-rooting a layout with many stubs,
+  and the local places file pinning a room's cell.
 
 ### 14.11 Moving to it
 

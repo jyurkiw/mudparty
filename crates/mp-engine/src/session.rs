@@ -353,6 +353,9 @@ pub enum Report {
     },
     /// What the banker has bought and holds for members not in the room (#100).
     Held(Vec<Purchase>),
+    /// The rooms its walk has still to go through, the destination last (#69); empty when
+    /// it isn't walking.
+    Route(Vec<(u32, u32)>),
     /// Items the banker sold, or was refused (#100): off the party's list to sell.
     SoldDone(Vec<String>),
     /// Another character gave it an item (`<who> just gave you <item>.`, #100).
@@ -1011,6 +1014,8 @@ impl Runner {
         if seen.as_ref() != Some(&now) {
             self.event("walk", json!({"to": format!("{}/{}", w.destination().0, w.destination().1), "state": format!("{now:?}")}));
             self.report(Report::Walk(now.clone()));
+            // The map draws what's left of the walk.
+            self.report(Report::Route(w.route()));
             *seen = Some(now.clone());
         }
         if w.done() {

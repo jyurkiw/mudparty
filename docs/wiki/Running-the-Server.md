@@ -138,6 +138,19 @@ Each card's **Sheet** button (with the level, charm and money beside it) opens t
 
 For a character you play in MudPlay, help, looks and actions are typed into your session, and the sheet fills when you type `st` or `i`.
 
+### Map
+
+**Map** in the top bar draws the rooms around a character, as MudPlay's map does, in the browser. It needs the compiled room files (`places compile`) for shops and lairs, and the game data for the rooms.
+
+- **Follow** picks the character whose room is the middle. The map follows it as it walks, and asks the server for the rooms further on as it nears the edge. Dragging or zooming stops the following (the note says *browsing*), and **Center on player** takes it back.
+- Each room is a square, and its exits are lines to the rooms they lead to. Dashed lines are doors, gates and other special exits. A short yellow line is an exit to a room that doesn't fit where the grid wants it (MajorMUD's map doesn't always come back on itself). A dotted curve is an exit to a room drawn somewhere other than the next square over.
+- **Up and down** are ▲ and ▼ on a room, not lines. The rooms a level above or below are drawn faintly, and **Level** ▲ ▼ shows another level.
+- **Shops** are blue, and **lairs** have a red edge. Hovering over a room shows its name, its key (`1/2150`), its exits and their kinds, and its shop, lair and room spell.
+- **Characters** in the game are coloured circles with their initial. A walking character's route, the rooms it still has to go through, is a line in its colour.
+- Drag to pan, and use the mouse wheel to zoom about the pointer. Zoomed in far enough, the rooms are named.
+
+The page asks for `GET /map?from=1/2150&radius=12`, the rooms laid out on a grid as JSON, which other tools can use too.
+
 ### History
 
 Each card's **History** button opens what the character has seen, less what the page shows elsewhere: chat, fight lines, monsters coming and going, and other text, with the lines sent and the card's notes greyed. Room displays, the sheets, `par`, and the output of commands such as `look`, `help`, `list` and `who` are left out. Each kind can be hidden. The last 500 lines are kept, until the server stops.

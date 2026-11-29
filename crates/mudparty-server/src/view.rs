@@ -70,6 +70,8 @@ pub struct Card {
     pub queued: Vec<String>,
     /// Where a walk stands: `walking to 1/2141, step 2 of 4`, `arrived`, `walk failed: …`.
     pub walk: Option<String>,
+    /// The rooms its walk has still to go through, the destination last (#69).
+    pub route: Vec<(u32, u32)>,
     /// Where the routine is: `camping`, `going to rest`, `going to Small Cavern` (#53).
     pub routine: Option<String>,
     /// Where it was last known to be, for a rescue (from `mudparty.sqlite`).
@@ -246,6 +248,7 @@ impl Card {
             events: VecDeque::new(),
             queued: Vec::new(),
             walk: None,
+            route: Vec::new(),
             routine: None,
             last_position: None,
             sheet: CardSheet::default(),
@@ -372,6 +375,7 @@ impl Card {
             }
             Report::GotItem { from, item } => self.event(format!("got {item} from {from}")),
             Report::Held(held) => self.sheet.held = held.clone(),
+            Report::Route(r) => self.route = r.clone(),
             Report::ConfigWaiting { rev } => {
                 self.event(format!(
                     "config {} waits for a safe point",

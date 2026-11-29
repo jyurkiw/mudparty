@@ -5,6 +5,7 @@
 //! are mudparty's own, worked out at import: each exit's `shows_as` (how `Obvious exits:`
 //! prints it) and each room's `mm_hash` (MegaMud's room hash, design §8.1).
 
+pub mod layout;
 mod megamud;
 pub mod places;
 

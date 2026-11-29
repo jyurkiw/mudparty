@@ -9,6 +9,7 @@ pub mod check;
 pub mod editor;
 pub mod findings;
 pub mod history;
+pub mod map;
 mod parties;
 pub mod proxy;
 pub mod view;
@@ -281,6 +282,8 @@ pub struct Server {
     shop_asked: Mutex<BTreeMap<String, ShopVisit>>,
     /// Each banker's items to sell at the next shop that buys them (#100).
     to_sell: Mutex<BTreeMap<String, Vec<String>>>,
+    /// The map's layouts already made (#69).
+    maps: Mutex<map::MapCache>,
 }
 
 impl Server {
@@ -344,6 +347,7 @@ impl Server {
             told_banker: Mutex::new(BTreeMap::new()),
             shop_asked: Mutex::new(BTreeMap::new()),
             to_sell: Mutex::new(BTreeMap::new()),
+            maps: Mutex::new(map::MapCache::default()),
         });
         *server.me.lock().expect("me lock") = Arc::downgrade(&server);
         if let Some(e) = history_error {
@@ -774,6 +778,24 @@ impl Server {
         }
         bot.handle.send(cmd);
         Ok("sent".into())
+    }
+
+    /// The map around `from` (#69, design §18.2), `radius` steps out (at most
+    /// [`map::MOST`]); none without game data.
+    pub fn map(&self, from: (u32, u32), radius: u32) -> Option<Arc<map::MapView>> {
+        let radius = radius.clamp(1, map::MOST);
+        if let Some(v) = self.maps.lock().expect("maps lock").get((from, radius)) {
+            return Some(v);
+        }
+        let view = {
+            let gd = self.gamedata.lock().expect("gamedata lock");
+            Arc::new(map::build(gd.as_ref()?, &self.places, from, radius))
+        };
+        self.maps
+            .lock()
+            .expect("maps lock")
+            .put((from, radius), Arc::clone(&view));
+        Some(view)
     }
 
     /// Everything bots do, from now on.

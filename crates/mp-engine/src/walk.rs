@@ -150,6 +150,15 @@ impl Walker {
         }
     }
 
+    /// The rooms still to walk through, in order, the destination last (#69): for the map.
+    /// Empty until the walk is planned, and once it's over.
+    pub fn route(&self) -> Vec<(u32, u32)> {
+        if self.done() {
+            return Vec::new();
+        }
+        self.plan.iter().skip(self.at).map(|s| s.to).collect()
+    }
+
     /// The walk keeps to `rules` in every plan it makes.
     pub fn with_rules(mut self, rules: RouteRules) -> Self {
         self.rules = rules;

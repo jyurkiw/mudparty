@@ -27,8 +27,10 @@
 //!   `edit_conflict` (`rev`, `yaml`), or `edit_checked` when refused; `edit_choices` by
 //!   `choices`. A refusal is a `result` whose `order` names the message (`edit_open`, …), so
 //!   the page's editor knows it as its own (#111);
-//! - `/editor.js`, the editor's logic (#111), and `/bars.js`, the HP and MP bars' (#96),
-//!   apart from the page so Node can test them.
+//! - `/editor.js`, the editor's logic (#111), `/bars.js`, the HP and MP bars' (#96), and
+//!   `/map.js`, the map's (#69), apart from the page so Node can test them;
+//! - `GET /map?from=<map>/<room>&radius=<n>`: the map around a room (#69, design §18.2), the
+//!   rooms laid out on a grid with their exits, names, shops and lairs, as JSON.
 //!
 //! There is no login, so the page is served on loopback only.
 
@@ -38,9 +40,11 @@ use std::time::Duration;
 
 use anyhow::bail;
 use axum::Router;
-use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Query, State};
+use axum::http::StatusCode;
 use axum::http::header;
+use axum::response::IntoResponse;
 use axum::response::{Html, Response};
 use axum::routing::get;
 use serde_json::{Value, json};
@@ -56,6 +60,8 @@ const PAGE: &str = include_str!("../static/index.html");
 const EDITOR_JS: &str = include_str!("../static/editor.js");
 /// The HP and MP bars' reckoning (#96), likewise.
 const BARS_JS: &str = include_str!("../static/bars.js");
+/// The map's reckoning (#69), likewise.
+const MAP_JS: &str = include_str!("../static/map.js");
 
 /// The least time between two `party` messages on one feed.
 const THROTTLE: Duration = Duration::from_millis(250);
@@ -88,10 +94,46 @@ pub async fn serve(server: Arc<Server>, addr: SocketAddr) -> anyhow::Result<Sock
                 )
             }),
         )
+        .route("/map", get(map))
+        .route(
+            "/map.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    MAP_JS,
+                )
+            }),
+        )
         .route("/ws/ui", get(upgrade))
         .with_state(server);
     tokio::spawn(async move { axum::serve(listener, app).await });
     Ok(bound)
+}
+
+/// `GET /map?from=<map>/<room>&radius=<n>` (#69): the map around a room, as JSON.
+async fn map(
+    State(server): State<Arc<Server>>,
+    Query(q): Query<std::collections::BTreeMap<String, String>>,
+) -> Response {
+    let from = q.get("from").and_then(|f| {
+        let (m, r) = f.split_once('/')?;
+        Some((m.trim().parse().ok()?, r.trim().parse().ok()?))
+    });
+    let Some(from) = from else {
+        return (
+            StatusCode::BAD_REQUEST,
+            "from=<map>/<room>, such as from=1/2150",
+        )
+            .into_response();
+    };
+    let radius = q
+        .get("radius")
+        .and_then(|r| r.parse().ok())
+        .unwrap_or(crate::map::RADIUS);
+    match server.map(from, radius) {
+        Some(view) => axum::Json(&*view).into_response(),
+        None => (StatusCode::NOT_FOUND, "no game data to draw the map from").into_response(),
+    }
 }
 
 async fn upgrade(ws: WebSocketUpgrade, State(server): State<Arc<Server>>) -> Response {
