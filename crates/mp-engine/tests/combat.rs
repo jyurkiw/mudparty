@@ -765,3 +765,61 @@ fn a_keeper_named_outright_is_fought() {
     f.here("Nathaniel").prompt(80);
     assert_eq!(f.take_sent(), ["lbol Nathaniel"]);
 }
+
+// fight_back (#85): a monster's attack on the bot, in its own words or the game's.
+fn fighter() -> CombatSettings {
+    let mut set = settings();
+    set.targeting = vec![Rule::FightBack(true)];
+    set
+}
+
+#[test]
+fn a_monster_s_own_attack_words_start_a_fight_back() {
+    let mut f = Fight::new(fighter());
+    f.here("giant rat").prompt(80);
+    assert!(f.take_sent().is_empty(), "nothing attacked it yet");
+    f.msg(Msg::CombatMonHitYou {
+        text: s("The giant rat bites you for 3 damage!"),
+    })
+    .prompt(80);
+    assert_eq!(f.take_sent(), ["lbol giant rat"]);
+}
+
+#[test]
+fn a_miss_and_a_dodge_count_too_and_an_unseen_attacker_joins_the_room() {
+    let mut f = Fight::new(fighter());
+    f.prompt(80);
+    // Never seen arriving: its attack says it's here.
+    f.msg(Msg::CombatMonMiss {
+        text: s("Kobold swings at you with club."),
+    })
+    .prompt(80);
+    assert_eq!(f.take_sent(), ["lbol kobold"]);
+    assert_eq!(f.combat.monsters(), ["kobold"]);
+}
+
+#[test]
+fn moves_to_attack_you_starts_a_fight_back_even_with_a_long_name() {
+    let mut f = Fight::new(fighter());
+    f.here("orc shaman").prompt(80);
+    f.msg(Msg::CombatMovesToAttackYou {
+        who: s("orc shaman"),
+    })
+    .prompt(80);
+    assert_eq!(f.take_sent(), ["lbol orc shaman"]);
+}
+
+#[test]
+fn a_look_or_a_player_isn_t_an_attack() {
+    let mut f = Fight::new(fighter());
+    f.here("giant rat").prompt(80);
+    f.msg(Msg::LookAtYou {
+        who: s("giant rat"),
+    })
+    .prompt(80);
+    f.msg(Msg::CombatMonHitYou {
+        text: s("Raijin slaps you for 1 damage!"),
+    })
+    .prompt(80);
+    assert!(f.take_sent().is_empty());
+}

@@ -140,14 +140,6 @@ fn a_spell_past_the_class_s_magic_or_the_block_s_levels_is_a_warning() {
     );
 }
 
-#[test]
-fn fight_back_alone_is_a_note() {
-    let found = findings(&braven(
-        "combat:\n  targeting: [kill_order, fight_back]\n  melee: a\nrest:\n  start_when_any: { hp: 50% }\n",
-    ));
-    assert_has(&found, Level::Note, "combat.targeting", "fight_back");
-}
-
 /// A bot that fights anything and shops in town (#89).
 const SHOPS_AND_FIGHTS_ALL: &str = "combat:
   targeting:

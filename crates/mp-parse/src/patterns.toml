@@ -91,7 +91,7 @@ re = '^(?P<who>\S+) moves to attack everyone in the room\.$'
 [[pattern]]
 event = "AttacksYou"
 keys = ["combat_moves_to_attack_you", "cast_moves_to_attack_you"]
-re = '^(?P<who>\S+) moves to attack you!$'
+re = '^(?P<who>.+?) moves to attack you!$'
 
 [[pattern]]
 event = "MovesToAttack"

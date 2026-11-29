@@ -663,10 +663,10 @@ combat:
   (`You gain <n> experience.`), or, past the experience a character may hold untrained,
   `You have progressed too far without training to acquire anymore experience!` in its
   place.
-- **`fight_back`** answers `<monster> moves to attack you!`. Most attacks print the
-  monster's own attack words, which aren't read yet (#85), so it rarely fires; a bot that
-  must fight what comes names the monsters in `priority`. `priority: ["*"]` takes in
-  shopkeepers too (#89).
+- **`fight_back`** takes any monster that attacks the bot (#85): `<monster> moves to attack
+  you!`, or the monster's own attack words, hit or miss, read as a line that starts with a
+  monster's name (after an `A`, `An` or `The`) and names *you*. An attacker the bot hadn't
+  seen arrive joins the roster. A `priority` glob never picks a room's keeper (#89).
 - **Seen, not yet explained** (#87): the attack sent a second time just after
   `*Combat Engaged*`, which silvermere answers `*Combat Off*`, a few times before a fight
   settles.

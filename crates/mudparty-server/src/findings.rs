@@ -221,23 +221,6 @@ fn combat(out: &mut Out, c: &CharacterConfig, facts: &Facts) {
             "targeting picks targets, but with no melee and no spells the bot never attacks; set `melee: a`, or add a spell",
         );
     }
-    // The rules that start a fight by themselves; `kill_order` waits to be told.
-    let starters: Vec<&Rule> = combat
-        .targeting
-        .iter()
-        .filter(|r| match r {
-            Rule::KillOrder(_) => false,
-            Rule::Priority(names) => !names.is_empty(),
-            Rule::AssistLeader(on) | Rule::FightBack(on) => *on,
-        })
-        .collect();
-    if matches!(starters.as_slice(), [Rule::FightBack(_)]) {
-        out.add(
-            Level::Note,
-            "combat.targeting",
-            "fight_back is the only rule that starts a fight by itself, and it rarely fires until #85: add a priority list or assist_leader",
-        );
-    }
     let everything = combat.targeting.iter().any(|r| match r {
         Rule::Priority(names) => names.iter().any(|n| n.trim() == "*"),
         _ => false,
