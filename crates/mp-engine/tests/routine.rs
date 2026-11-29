@@ -842,3 +842,99 @@ fn no_trainer_at_all_never_applies() {
     let mut b = Bot::with(with_rules(vec![train_rule(Vec::new(), Some(3)), camp()]));
     assert_eq!(b.see(&at_level(1, 0, CAMP), 1), Goal::Walk(CAMP));
 }
+
+// ---- Loops (#18, design §14.7) ---------------------------------------------------------
+
+use mp_engine::{LoopSettings, Waypoint};
+
+fn wp(at: (u32, u32)) -> Waypoint {
+    Waypoint {
+        at,
+        command: None,
+        delay: Duration::ZERO,
+        no_rest: false,
+    }
+}
+
+/// A loop of the camp, the room outside the cavern (no resting there, and a search), and
+/// the cavern; resting on the road below half HP above it.
+fn loop_settings() -> RoutineSettings {
+    with_rules(vec![
+        rest_rule(hp_below(50)),
+        RuleSettings::Loop(LoopSettings {
+            waypoints: vec![
+                wp(CAMP),
+                Waypoint {
+                    no_rest: true,
+                    command: Some("search".into()),
+                    delay: Duration::from_secs(3),
+                    ..wp(OUTSIDE)
+                },
+                wp(CAVERN),
+            ],
+            when: When::default(),
+        }),
+    ])
+}
+
+#[test]
+fn a_loop_walks_its_waypoints_in_order_and_goes_round() {
+    let mut b = Bot::with(loop_settings());
+    assert_eq!(b.r.goal(), Goal::Walk(CAMP));
+    assert_eq!(b.r.part(), RoutinePart::Looping { to: 1, of: 3 });
+    // At the camp: nothing to do there, so on to the next.
+    b.arrive(&seen(100, CAMP), 1);
+    assert_eq!(b.see(&seen(100, CAMP), 2), Goal::Walk(OUTSIDE));
+    // Outside: its command, once, then its delay, then on.
+    assert_eq!(
+        b.arrive(&seen(100, OUTSIDE), 3),
+        Goal::Send("search".into())
+    );
+    b.r.sent(b.at(3));
+    assert_eq!(b.see(&seen(100, OUTSIDE), 4), Goal::Wait, "the delay");
+    assert_eq!(b.see(&seen(100, OUTSIDE), 7), Goal::Walk(CAVERN));
+    b.arrive(&seen(100, CAVERN), 8);
+    // And round to the first again.
+    assert_eq!(b.see(&seen(100, CAVERN), 9), Goal::Walk(CAMP));
+}
+
+#[test]
+fn a_fight_at_a_waypoint_holds_the_loop_until_it_s_over() {
+    let mut b = Bot::with(loop_settings());
+    b.arrive(&seen(100, CAMP), 1);
+    let mut fighting = seen(100, CAMP);
+    fighting.fighting = true;
+    fighting.monsters = vec!["giant rat".into()];
+    assert_eq!(b.see(&fighting, 2), Goal::Wait, "fighting: it stays");
+    assert_eq!(b.see(&seen(100, CAMP), 5), Goal::Walk(OUTSIDE));
+}
+
+#[test]
+fn a_rest_takes_over_and_the_loop_goes_on_from_where_it_was() {
+    let mut b = Bot::with(loop_settings());
+    b.arrive(&seen(100, CAMP), 1);
+    b.see(&seen(100, CAMP), 2);
+    b.arrive(&seen(100, OUTSIDE), 3);
+    b.r.sent(b.at(3));
+    b.see(&seen(100, OUTSIDE), 7);
+    b.arrive(&seen(100, CAVERN), 8);
+    // Hurt in the cavern: off to rest.
+    assert_eq!(b.see(&seen(40, CAVERN), 9), Goal::Walk(ROAD));
+    b.arrive(&seen(40, ROAD), 10);
+    b.r.rest_ended(b.at(60));
+    // Rested: the loop goes on with the waypoint after the cavern, the camp.
+    assert_eq!(b.see(&seen(100, ROAD), 61), Goal::Walk(CAMP));
+}
+
+#[test]
+fn no_rest_waypoint_keeps_the_rest_off_until_it_moves_on() {
+    let mut b = Bot::with(loop_settings());
+    b.arrive(&seen(100, CAMP), 1);
+    b.see(&seen(100, CAMP), 2);
+    b.arrive(&seen(100, OUTSIDE), 3);
+    b.r.sent(b.at(3));
+    // Hurt outside the cavern, a no_rest room: no rest here; on to the cavern.
+    assert_eq!(b.see(&seen(40, OUTSIDE), 7), Goal::Walk(CAVERN));
+    // Out of it, the rest takes over.
+    assert_eq!(b.see(&seen(40, CAVERN), 8), Goal::Walk(ROAD));
+}

@@ -944,6 +944,7 @@ impl Server {
             let mut plan = map::Plan {
                 name,
                 circuit: Vec::new(),
+                waypoints: Vec::new(),
                 camp: None,
                 rest: None,
                 avoid: rs.route.avoid_rooms.iter().copied().collect(),
@@ -958,6 +959,9 @@ impl Server {
                     }
                     mp_engine::RuleSettings::Camp { at, .. } => {
                         plan.camp.get_or_insert(*at);
+                    }
+                    mp_engine::RuleSettings::Loop(l) => {
+                        plan.waypoints.extend(l.waypoints.iter().map(|w| w.at));
                     }
                     mp_engine::RuleSettings::Rest { at, .. } => {
                         plan.rest.get_or_insert(*at);
@@ -2445,6 +2449,21 @@ impl Server {
                     at: at(field, &camp.at)?,
                     look_every: camp.look_every,
                 },
+                RuleSpec::Loop(l) => {
+                    let mut waypoints = Vec::new();
+                    for (j, w) in l.waypoints.iter().enumerate() {
+                        waypoints.push(mp_engine::Waypoint {
+                            at: at(format!("do[{i}].waypoints[{j}].at"), &w.at)?,
+                            command: w.command.clone(),
+                            delay: w.delay,
+                            no_rest: w.no_rest,
+                        });
+                    }
+                    RuleSettings::Loop(mp_engine::LoopSettings {
+                        waypoints,
+                        when: l.when,
+                    })
+                }
                 // The character's gear, each item with the shops to buy it at: the one its
                 // `at:` names, or those the compiled room files say sell it.
                 RuleSpec::Gear(g) => {

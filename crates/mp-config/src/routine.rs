@@ -72,9 +72,101 @@ pub struct Avoid {
 pub enum RuleSpec {
     Rest(RestRule),
     Circuit(CircuitRule),
+    Loop(LoopRule),
     Camp(CampRule),
     Gear(GearRule),
     Train(TrainRule),
+}
+
+/// A cycle of waypoints (#18, design §14.7), as MudPlay's v3 loops: walked in order and
+/// round again, the moves between them routed when the loop runs. Written as the list
+/// (`loop: [arena, { at: entrance, no_rest: true }]`), or with a `when`
+/// (`loop: { when: { hp_at_least: 60% }, waypoints: [...] }`). With no `when` it always
+/// applies, so it ends the list, as a camp does.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct LoopRule {
+    pub waypoints: Vec<WaypointSpec>,
+    #[serde(default, skip_serializing_if = "When::is_empty")]
+    pub when: When,
+}
+
+/// One waypoint: a place, or `{ at, command, delay, no_rest }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct WaypointSpec {
+    pub at: Place,
+    /// Sent on arriving: `search`, say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// How long to stay before going on.
+    #[serde(
+        default,
+        serialize_with = "crate::units::ser_duration",
+        skip_serializing_if = "Duration::is_zero"
+    )]
+    #[schemars(schema_with = "crate::schema::duration")]
+    pub delay: Duration,
+    /// A room too dangerous to sit in: no rest rule takes over while the bot is in it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_rest: bool,
+}
+
+impl<'de> Deserialize<'de> for WaypointSpec {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Long {
+            at: Place,
+            #[serde(default)]
+            command: Option<String>,
+            #[serde(default, deserialize_with = "crate::units::duration")]
+            delay: Duration,
+            #[serde(default)]
+            no_rest: bool,
+        }
+        let v = Value::deserialize(d)?;
+        // A bare place, or the long form of one (`{ room, name }`), is a plain waypoint.
+        if v.is_string() || v.get("room").is_some() {
+            let at = Place::deserialize(v).map_err(de::Error::custom)?;
+            return Ok(Self {
+                at,
+                command: None,
+                delay: Duration::ZERO,
+                no_rest: false,
+            });
+        }
+        let l = Long::deserialize(v).map_err(de::Error::custom)?;
+        Ok(Self {
+            at: l.at,
+            command: l.command.filter(|c| !c.trim().is_empty()),
+            delay: l.delay,
+            no_rest: l.no_rest,
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for LoopRule {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Long {
+            waypoints: Vec<WaypointSpec>,
+            #[serde(default)]
+            when: When,
+        }
+        let v = Value::deserialize(d)?;
+        if v.is_sequence() {
+            let waypoints = Vec::<WaypointSpec>::deserialize(v).map_err(de::Error::custom)?;
+            return Ok(Self {
+                waypoints,
+                when: When::default(),
+            });
+        }
+        let l = Long::deserialize(v).map_err(de::Error::custom)?;
+        Ok(Self {
+            waypoints: l.waypoints,
+            when: l.when,
+        })
+    }
 }
 
 /// Train a level at a trainer whenever the experience for it is there (#56): `- train`,
@@ -117,6 +209,13 @@ pub struct When {
     pub hp_at_least: Option<Amount>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mp_at_least: Option<Amount>,
+}
+
+impl When {
+    /// Says nothing: it always holds.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// Walk to a room and rest there.
@@ -222,6 +321,7 @@ impl<'de> Deserialize<'de> for RuleSpec {
             "circuit" => CircuitRule::deserialize(value)
                 .map(Self::Circuit)
                 .map_err(e),
+            "loop" => LoopRule::deserialize(value).map(Self::Loop).map_err(e),
             "camp" => CampRule::deserialize(value).map(Self::Camp).map_err(e),
             "gear" => GearRule::deserialize(value).map(Self::Gear).map_err(e),
             "train" => TrainRule::deserialize(value).map(Self::Train).map_err(e),
@@ -230,7 +330,7 @@ impl<'de> Deserialize<'de> for RuleSpec {
                  `circuit: { lairs: [small-cavern], respawn: { small-cavern: 4m } }`",
             )),
             other => Err(de::Error::custom(format!(
-                "unknown rule `{other}`: rest, circuit, camp, gear or train"
+                "unknown rule `{other}`: rest, circuit, loop, camp, gear or train"
             ))),
         }
     }
@@ -249,6 +349,7 @@ impl Serialize for RuleSpec {
         match self {
             Self::Rest(r) => m.serialize_entry("rest", r)?,
             Self::Circuit(c) => m.serialize_entry("circuit", c)?,
+            Self::Loop(l) => m.serialize_entry("loop", l)?,
             Self::Camp(c) => m.serialize_entry("camp", c)?,
             Self::Gear(g) => m.serialize_entry("gear", g)?,
             Self::Train(t) => m.serialize_entry("train", t)?,
@@ -264,12 +365,13 @@ impl JsonSchema for RuleSpec {
 
     fn json_schema(g: &mut SchemaGenerator) -> Schema {
         json_schema!({
-            "description": "A rule: a map with one key (rest, circuit, camp, gear or train), or the bare word `gear` or `train`.",
+            "description": "A rule: a map with one key (rest, circuit, loop, camp, gear or train), or the bare word `gear` or `train`.",
             "anyOf": [
                 { "const": "gear" },
                 { "const": "train" },
                 one_key("rest", g.subschema_for::<RestRule>()),
                 one_key("circuit", g.subschema_for::<CircuitRule>()),
+                one_key("loop", g.subschema_for::<LoopRule>()),
                 one_key("camp", g.subschema_for::<CampRule>()),
                 one_key("gear", g.subschema_for::<GearRule>()),
                 one_key("train", g.subschema_for::<TrainRule>())
@@ -538,6 +640,21 @@ pub(crate) fn check(r: &Routine) -> Result<(), ConfigError> {
                 }
                 check_when(&at, &c.when)?;
             }
+            RuleSpec::Loop(l) => {
+                if l.waypoints.is_empty() {
+                    return Err(ConfigError::at(
+                        format!("{at}.waypoints"),
+                        "a loop needs at least one waypoint",
+                    ));
+                }
+                if let Some(j) = l.waypoints.iter().position(|w| w.at.is_blank()) {
+                    return Err(ConfigError::at(
+                        format!("{at}.waypoints[{j}].at"),
+                        "a place is needed",
+                    ));
+                }
+                check_when(&at, &l.when)?;
+            }
             RuleSpec::Camp(c) => place(&c.at)?,
             RuleSpec::Gear(g) => check_when(&at, &g.when)?,
             RuleSpec::Train(t) => {
@@ -588,6 +705,7 @@ pub(crate) fn check(r: &Routine) -> Result<(), ConfigError> {
 fn always(rule: &RuleSpec) -> bool {
     match rule {
         RuleSpec::Camp(_) => true,
+        RuleSpec::Loop(l) => l.when == When::default(),
         RuleSpec::Rest(_) | RuleSpec::Circuit(_) | RuleSpec::Gear(_) | RuleSpec::Train(_) => false,
     }
 }

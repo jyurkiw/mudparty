@@ -96,6 +96,8 @@ pub enum RuleSettings {
         until: Pools,
     },
     Circuit(CircuitSettings),
+    /// A cycle of waypoints (#18).
+    Loop(LoopSettings),
     Camp {
         at: (u32, u32),
         look_every: Duration,
@@ -148,6 +150,26 @@ pub struct CircuitSettings {
     pub pick: Pick,
 }
 
+/// A loop (#18, design §14.7), as MudPlay's v3 loops: a cycle of waypoints, the walks
+/// between them routed when it runs.
+#[derive(Debug, Clone)]
+pub struct LoopSettings {
+    pub waypoints: Vec<Waypoint>,
+    pub when: When,
+}
+
+/// One waypoint of a loop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Waypoint {
+    pub at: (u32, u32),
+    /// Sent on arriving: `search`, say.
+    pub command: Option<String>,
+    /// How long to stay before going on.
+    pub delay: Duration,
+    /// A room too dangerous to sit in: no rest rule takes over while the bot is in it.
+    pub no_rest: bool,
+}
+
 /// One lair of a circuit.
 #[derive(Debug, Clone)]
 pub struct LairSettings {
@@ -182,6 +204,9 @@ pub enum Goal {
     },
     /// Train a level here; tell the routine how it went ([`Routine::train_ended`]).
     Train,
+    /// Send this line, and tell the routine it went ([`Routine::sent`]): a loop
+    /// waypoint's command.
+    Send(String),
     /// Nothing: waiting to try again, or paused.
     Wait,
 }
@@ -207,6 +232,16 @@ pub enum RoutinePart {
     Equipping(String),
     ToTrainer,
     Training,
+    /// Walking to waypoint `to` of `of` (counted from 1).
+    Looping {
+        to: usize,
+        of: usize,
+    },
+    /// At waypoint `at` of `of`.
+    AtWaypoint {
+        at: usize,
+        of: usize,
+    },
 }
 
 impl fmt::Display for RoutinePart {
@@ -227,6 +262,8 @@ impl fmt::Display for RoutinePart {
             Self::Equipping(item) => write!(f, "getting {item}"),
             Self::ToTrainer => f.write_str("going to train"),
             Self::Training => f.write_str("training"),
+            Self::Looping { to, of } => write!(f, "looping: to waypoint {to} of {of}"),
+            Self::AtWaypoint { at, of } => write!(f, "looping: at waypoint {at} of {of}"),
         }
     }
 }
@@ -282,6 +319,14 @@ enum Doing {
     Training { t: usize },
     /// Trained: waiting where it is for the new level's experience.
     AfterTrain,
+    /// Walking to waypoint `w` of a loop.
+    ToWaypoint { w: usize },
+    /// At waypoint `w`: its command sent (or none), staying `since` then for its delay.
+    AtWaypoint {
+        w: usize,
+        since: Instant,
+        sent: bool,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -315,6 +360,9 @@ pub struct Routine {
     refused_trainers: BTreeSet<(u32, u32)>,
     /// No training before this: refused for want of money or experience.
     train_after: Option<Instant>,
+    /// Each loop's next waypoint, by rule (#18): kept when another rule takes over, so the
+    /// loop goes on from where it was.
+    loop_next: BTreeMap<usize, usize>,
 }
 
 /// A walk, `(from, to)`.
@@ -383,6 +431,7 @@ impl Routine {
             notes: Vec::new(),
             refused_trainers: BTreeSet::new(),
             train_after: None,
+            loop_next: BTreeMap::new(),
         };
         r.pick(&Seen::default(), now, None);
         r
@@ -496,6 +545,7 @@ impl Routine {
         match &self.set.rules[i] {
             RuleSettings::Rest { when, .. } => holds(when, s),
             RuleSettings::Circuit(c) => holds(&c.when, s) && self.next_lair(c, s, now).is_some(),
+            RuleSettings::Loop(l) => holds(&l.when, s) && !l.waypoints.is_empty(),
             RuleSettings::Camp { .. } => true,
             RuleSettings::Gear { when, .. } => self.gear_due && holds(when, s),
             RuleSettings::Train {
@@ -584,6 +634,9 @@ impl Routine {
                 Some(lair) => Doing::ToWait { lair },
                 None => Doing::Walking,
             },
+            RuleSettings::Loop(_) => Doing::ToWaypoint {
+                w: self.loop_next.get(&rule).copied().unwrap_or(0),
+            },
             _ => Doing::Walking,
         }
     }
@@ -664,6 +717,26 @@ impl Routine {
             }
             (RuleSettings::Train { .. }, Doing::Training { .. }) => Goal::Train,
             (RuleSettings::Train { .. }, _) => Goal::Wait,
+            (RuleSettings::Loop(l), Doing::ToWaypoint { w }) => Goal::Walk(l.waypoints[*w].at),
+            (RuleSettings::Loop(l), Doing::AtWaypoint { w, sent: false, .. }) => {
+                match &l.waypoints[*w].command {
+                    Some(c) => Goal::Send(c.clone()),
+                    None => Goal::Wait,
+                }
+            }
+            (RuleSettings::Loop(_), _) => Goal::Wait,
+        }
+    }
+
+    /// The line a [`Goal::Send`] asked for went (#18): the waypoint's delay starts now.
+    pub fn sent(&mut self, now: Instant) {
+        if let Some(Active {
+            doing: Doing::AtWaypoint { since, sent, .. },
+            ..
+        }) = &mut self.active
+        {
+            *sent = true;
+            *since = now;
         }
     }
 
@@ -701,6 +774,15 @@ impl Routine {
             (RuleSettings::Gear { .. }, _) => RoutinePart::CheckingGear,
             (RuleSettings::Train { .. }, Doing::ToTrainer { .. }) => RoutinePart::ToTrainer,
             (RuleSettings::Train { .. }, _) => RoutinePart::Training,
+            (RuleSettings::Loop(l), Doing::AtWaypoint { w, .. }) => RoutinePart::AtWaypoint {
+                at: w + 1,
+                of: l.waypoints.len(),
+            },
+            (RuleSettings::Loop(l), Doing::ToWaypoint { w }) => RoutinePart::Looping {
+                to: w + 1,
+                of: l.waypoints.len(),
+            },
+            (RuleSettings::Loop(_), _) => RoutinePart::Idle,
         }
     }
 
@@ -729,9 +811,17 @@ impl Routine {
         {
             *started = true;
         }
-        // A rule above the one under way that now applies takes over, out of a fight.
+        // A rule above the one under way that now applies takes over, out of a fight; but
+        // not a rest in a loop's no_rest room (#18).
+        let no_rest = match (&self.set.rules[a.rule], &a.doing) {
+            (RuleSettings::Loop(l), Doing::AtWaypoint { w, .. }) => l.waypoints[*w].no_rest,
+            _ => false,
+        };
         if !s.fighting
-            && let Some(i) = (0..a.rule).find(|&i| self.applies(i, s, now))
+            && let Some(i) = (0..a.rule).find(|&i| {
+                !(no_rest && matches!(self.set.rules[i], RuleSettings::Rest { .. }))
+                    && self.applies(i, s, now)
+            })
         {
             self.active = Some(Active {
                 rule: i,
@@ -746,6 +836,24 @@ impl Routine {
                     self.active = Some(Active {
                         rule: a.rule,
                         doing: Doing::Walking,
+                    });
+                }
+            }
+            // A loop's waypoint: its command sent, its delay over and no fight, on to the next.
+            (
+                RuleSettings::Loop(l),
+                Doing::AtWaypoint {
+                    w,
+                    since,
+                    sent: true,
+                },
+            ) => {
+                if !s.fighting && now.duration_since(*since) >= l.waypoints[*w].delay {
+                    self.active = Some(Active {
+                        rule: a.rule,
+                        doing: Doing::ToWaypoint {
+                            w: self.loop_next.get(&a.rule).copied().unwrap_or(0),
+                        },
                     });
                 }
             }
@@ -871,6 +979,21 @@ impl Routine {
                         self.active = Some(Active {
                             rule: a.rule,
                             doing: Doing::Training { t },
+                        });
+                    }
+                }
+                // At a waypoint: it counts as visited, so the loop goes on from the next
+                // even if another rule takes over here.
+                RuleSettings::Loop(l) => {
+                    if let Doing::ToWaypoint { w } = a.doing {
+                        self.loop_next.insert(a.rule, (w + 1) % l.waypoints.len());
+                        self.active = Some(Active {
+                            rule: a.rule,
+                            doing: Doing::AtWaypoint {
+                                w,
+                                since: now,
+                                sent: l.waypoints[w].command.is_none(),
+                            },
                         });
                     }
                 }
