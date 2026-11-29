@@ -25,6 +25,8 @@ fn data_root(dir: &Path, sm: &StockSilvermere) {
     )
     .unwrap();
     compile_places(dir, Some("newhaven")).unwrap();
+    // The cave bear's Small Cavern, a lair, is in the dungeon beside it.
+    compile_places(dir, Some("dungeon")).unwrap();
 }
 
 async fn get(addr: std::net::SocketAddr, path: &str) -> (String, String) {
@@ -181,6 +183,59 @@ async fn a_walking_bot_s_route_is_on_the_map_and_empties_on_arrival() {
     assert!(seen.len() >= 2, "the route shrank as it walked: {seen:?}");
     assert!(seen[0].len() > seen[seen.len() - 1].len(), "{seen:?}");
     assert!(card().route.is_empty(), "no route once arrived");
+    server.shutdown().await;
+    sm.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_room_is_found_by_name_and_its_details_say_what_it_is() {
+    let sm = StockSilvermere::start(&[], false).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    data_root(dir.path(), &sm);
+    let server = Server::start(dir.path()).await.unwrap();
+    // Search: by part of the name, the game's every room, Newhaven's first.
+    let found = server.find_rooms("weapons", 20);
+    let shop = found
+        .iter()
+        .find(|r| r.key == (1, 2141))
+        .unwrap_or_else(|| panic!("the weapons shop not found: {found:?}"));
+    assert_eq!(shop.name, "Newhaven, Weapons Shop");
+    assert_eq!(
+        server.find_rooms("1/2150", 5)[0].key,
+        (1, 2150),
+        "a key finds its room"
+    );
+    assert!(server.find_rooms("no such room anywhere", 5).is_empty());
+    // Details: exits to named rooms, and the shop with what it sells.
+    let d = server.room_details((1, 2141)).unwrap();
+    assert_eq!(d.name, "Newhaven, Weapons Shop");
+    assert_eq!(d.area.as_deref(), Some("newhaven"));
+    let south = d.exits.iter().find(|e| e.dir == "s").unwrap();
+    assert_eq!(south.to, (1, 2140));
+    assert_eq!(south.to_name.as_deref(), Some("Newhaven, Village Entrance"));
+    let sells = &d.shop.as_ref().expect("a shop").sells;
+    assert!(sells.iter().any(|s| s == "club"), "{sells:?}");
+    // A lair names its monsters.
+    let cavern = server.room_details((1, 2156)).unwrap();
+    let lair = cavern.lair.expect("the Small Cavern is a lair");
+    assert_eq!(lair.monsters, vec!["cave bear".to_owned()]);
+    // Over HTTP too.
+    let addr = web::serve(server.clone(), "127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    let (status, body) = get(addr, "/rooms?q=weapons").await;
+    assert!(status.contains("200"), "{status}");
+    let json: Value = serde_json::from_str(&body).unwrap();
+    assert!(
+        json.as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["key"] == serde_json::json!([1, 2141]))
+    );
+    let (status, body) = get(addr, "/room?key=1/2141").await;
+    assert!(status.contains("200"), "{status}");
+    let json: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(json["name"], "Newhaven, Weapons Shop");
     server.shutdown().await;
     sm.stop().await.unwrap();
 }

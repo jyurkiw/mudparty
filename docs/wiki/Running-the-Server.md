@@ -148,8 +148,10 @@ For a character you play in MudPlay, help, looks and actions are typed into your
 - **Shops** are blue, and **lairs** have a red edge. Hovering over a room shows its name, its key (`1/2150`), its exits and their kinds, and its shop, lair and room spell.
 - **Characters** in the game are coloured circles with their initial. A walking character's route, the rooms it still has to go through, is a line in its colour.
 - Drag to pan, and use the mouse wheel to zoom about the pointer. Zoomed in far enough, the rooms are named.
+- **Clicking a room** opens its details beside the map: its key and area, each exit with the room it leads to and its kind, its shop and what it sells (or the class it trains), its lair's monsters and respawn, and its room spell.
+- **Find a room** searches every room in the game by name, or takes a key (`1/2150`). Choosing a match shows that room's level, centres the map on it and opens its details. **Center on player** goes back to following.
 
-The page asks for `GET /map?from=1/2150&radius=12`, the rooms laid out on a grid as JSON, which other tools can use too.
+The page asks for `GET /map?from=1/2150&radius=12` (the rooms laid out on a grid), `GET /rooms?q=cavern` (a search) and `GET /room?key=1/2156` (one room's details), all as JSON, which other tools can use too.
 
 ### History
 
