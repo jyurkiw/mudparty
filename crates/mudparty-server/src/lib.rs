@@ -593,6 +593,10 @@ impl Server {
                 card.configure(c, password_set);
                 card.findings = found.clone();
                 card.last_position = last;
+                // The sheet as last read, kept in mudparty.sqlite (#10).
+                for part in self.history.iter().flat_map(|h| h.sheets(&c.name)) {
+                    card.report(&Report::Sheet(part), |_, _| None);
+                }
                 card
             });
         self.changed.send_modify(|n| *n += 1);
@@ -1241,6 +1245,15 @@ impl Server {
                 // A sheet or a coming and going changes who banks and how much it can carry.
                 if matches!(report, Report::Sheet(_) | Report::State(_)) {
                     me.push_bankers();
+                }
+                // Each sheet part kept for the next start (#10).
+                if let (Report::Sheet(part), Some(h)) = (&report, &me.history)
+                    && let Err(e) = h.save_sheet(&who, part)
+                {
+                    me.record(
+                        "history_error",
+                        json!({"character": who, "error": e.to_string()}),
+                    );
                 }
                 if matches!(report, Report::Room { .. }) {
                     me.bank_on_entering(&who, was_room);

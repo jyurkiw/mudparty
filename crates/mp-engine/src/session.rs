@@ -1522,7 +1522,7 @@ impl Runner {
                             let kind = match &part {
                                 SheetPart::Status(_) => "status",
                                 SheetPart::Inventory(_) => "inventory",
-                                SheetPart::Spells(_) => {
+                                SheetPart::Spells { .. } => {
                                     spells_due = false;
                                     "spells"
                                 }

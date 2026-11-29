@@ -16,17 +16,17 @@
 //! - Three coins of a type weigh 1, each type counted on its own (`economy::coin_weight`).
 
 use mp_parse::{Event, Item};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// A stat, and whether the game marks it as raised or lowered from its base.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stat {
     pub value: i64,
     pub marked: bool,
 }
 
 /// The magery line of a class with magic: mana, or kai.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Magic {
     /// `Mana` or `Kai`.
     pub kind: String,
@@ -39,7 +39,7 @@ pub struct Magic {
 }
 
 /// The status display.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
     /// First and last name.
     pub name: String,
@@ -74,7 +74,7 @@ pub struct Status {
 }
 
 /// Coins by type.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Coins {
     pub runic: u64,
     pub platinum: u64,
@@ -115,7 +115,7 @@ impl Coins {
 }
 
 /// One entry of the carried list, coins left out.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SheetItem {
     pub name: String,
     pub count: u32,
@@ -124,7 +124,7 @@ pub struct SheetItem {
 }
 
 /// The inventory's weight line.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Encumbrance {
     /// Weight carried, coins included.
     pub cur: i64,
@@ -136,7 +136,7 @@ pub struct Encumbrance {
 }
 
 /// The inventory.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Inventory {
     pub coins: Coins,
     pub items: Vec<SheetItem>,
@@ -155,7 +155,7 @@ impl Inventory {
 }
 
 /// Experience, as `exp` shows it, and kept up as kills add to it: for the card's XP bar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Experience {
     /// Experience held.
     pub exp: i64,
@@ -184,17 +184,20 @@ impl Experience {
 }
 
 /// A sheet part, read whole.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "part", rename_all = "snake_case")]
 pub enum SheetPart {
     Status(Box<Status>),
     Inventory(Box<Inventory>),
-    /// The spells (or kai powers) it knows, from `spells` (#10).
-    Spells(Vec<KnownSpell>),
+    /// The spells (or kai powers) it knows, from `spells` (#10). A struct variant: the
+    /// part's tag goes beside its fields when kept as JSON.
+    Spells {
+        list: Vec<KnownSpell>,
+    },
 }
 
 /// One row of `spells`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KnownSpell {
     /// The level it's learnt at.
     pub level: i64,
@@ -297,7 +300,7 @@ impl SheetReader {
             Item::Event(Event::SpellsHeader { .. }) => self.spells = Some(Vec::new()),
             Item::Event(Event::SpellsNone { .. }) => {
                 self.spells = None;
-                return Some(SheetPart::Spells(Vec::new()));
+                return Some(SheetPart::Spells { list: Vec::new() });
             }
             Item::Event(Event::SpellRow {
                 level,
@@ -314,7 +317,7 @@ impl SheetReader {
                     });
                 }
             }
-            Item::Prompt(_) => return self.spells.take().map(SheetPart::Spells),
+            Item::Prompt(_) => return self.spells.take().map(|list| SheetPart::Spells { list }),
             _ => {}
         }
         None
