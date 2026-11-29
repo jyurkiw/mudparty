@@ -43,6 +43,8 @@ pub struct EditChecked {
     pub findings: Vec<Finding>,
     /// The YAML a save would write.
     pub yaml: String,
+    /// The file as the server reads it, for the forms (#112); `null` when it doesn't read.
+    pub config: serde_json::Value,
 }
 
 /// How a save went.
@@ -203,10 +205,15 @@ impl Server {
             }
         };
         let checked = check_text(&self.root, &path, &yaml, None).map_err(|e| e.to_string())?;
+        let config = character_from_text(&path, &yaml)
+            .ok()
+            .and_then(|c| serde_json::to_value(c).ok())
+            .unwrap_or(serde_json::Value::Null);
         Ok(EditChecked {
             problems: checked.problems,
             findings: checked.findings,
             yaml,
+            config,
         })
     }
 

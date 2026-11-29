@@ -405,3 +405,125 @@ async fn the_choices_come_from_the_game_and_the_files() {
     server.shutdown().await;
     sm.stop().await.unwrap();
 }
+
+// The forms (#112): a file round-trips through the parsed file the page's forms edit. Each
+// tab's change is made to the JSON as its form makes it, checked, and saved as the YAML it
+// should be; the text the YAML tab is given back reads into the forms again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_round_trips_through_the_forms() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::{connect_async, tungstenite::Message};
+
+    let (sm, dir, server) = server(&[]).await;
+    let addr = mudparty_server::web::serve(server.clone(), "127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    let (mut ws, _) = connect_async(format!("ws://{addr}/ws/ui")).await.unwrap();
+    async fn ask(
+        ws: &mut tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+        msg: serde_json::Value,
+        kind: &str,
+    ) -> serde_json::Value {
+        ws.send(Message::Text(msg.to_string().into()))
+            .await
+            .unwrap();
+        loop {
+            let Some(Ok(Message::Text(t))) = ws.next().await else {
+                panic!("the feed closed");
+            };
+            let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+            if v["type"] == kind {
+                return v;
+            }
+        }
+    }
+    let o = ask(
+        &mut ws,
+        json!({"v": 1, "type": "edit_open", "name": "Ermias"}),
+        "edit",
+    )
+    .await;
+    let rev = o["rev"].as_str().unwrap().to_owned();
+    let mut c = o["config"].clone();
+    // Character, Login, Combat, Rest, Party, Gear and Routine, as each form writes them.
+    c["class"] = json!("Warrior");
+    c["login"]["takeover"] = json!(false);
+    c["combat"]["targeting"] =
+        json!([{"priority": ["giant rat", "kobold*"]}, "kill_order", {"assist_leader": false}]);
+    c["combat"]["melee"] = json!("a");
+    c["automation"]["nuke"] = json!(false);
+    c["rest"]["start_when_any"] = json!({"hp": "40%", "mp": 5});
+    c["rest"]["command"] = json!("rest");
+    c["rest"]["tell_leader"] = json!(false);
+    c["party"]["leader"] = json!("Kaelen");
+    c["party"]["invite_by_injection"] = json!(false);
+    c["remote"]["allow"] = json!(["Kaelen"]);
+    c["remote"]["channels"] = json!(["telepath", "gangpath"]);
+    c["gear"] = json!([{"item": "club", "use": "wield"}, {"item": "padded vest", "use": "wear"}]);
+    c["routine"] = json!({"use": "newhaven-arena", "with": {"rest_below": "60%"}});
+    let checked = ask(
+        &mut ws,
+        json!({"v": 1, "type": "edit_check", "name": "Ermias", "config": c}),
+        "edit_checked",
+    )
+    .await;
+    assert_eq!(checked["problems"], json!([]), "{checked}");
+    // The YAML tab is shown what a save writes, and the parsed file comes back for the forms.
+    let yaml = checked["yaml"].as_str().unwrap();
+    assert!(yaml.contains("melee: a"), "{yaml}");
+    assert_eq!(checked["config"]["party"]["leader"], "Kaelen");
+    let saved = ask(
+        &mut ws,
+        json!({"v": 1, "type": "edit_save", "name": "Ermias", "rev": rev, "config": c, "password": "new-pw"}),
+        "edit_saved",
+    )
+    .await;
+    assert_ne!(saved["rev"], rev);
+    let file = fs::read_to_string(dir.path().join("characters/Ermias.yaml")).unwrap();
+    for want in [
+        "takeover: false",
+        "- priority:\n    - giant rat\n    - kobold*",
+        "- assist_leader: false",
+        "melee: a",
+        "nuke: false",
+        "hp: 40%",
+        "mp: 5",
+        "tell_leader: false",
+        "leader: Kaelen",
+        "- gangpath",
+        "item: padded vest",
+        "use: newhaven-arena",
+        "rest_below: 60%",
+    ] {
+        assert!(file.contains(want), "{want:?} in:\n{file}");
+    }
+    assert!(
+        !file.contains("# Ermias, by hand."),
+        "a form save rewrites the file"
+    );
+    let secrets = fs::read_to_string(dir.path().join("secrets.yaml")).unwrap();
+    assert!(
+        secrets.contains("new-pw"),
+        "the password went to secrets.yaml"
+    );
+    // Text typed in the YAML tab reads back into the forms.
+    let back = ask(
+        &mut ws,
+        json!({"v": 1, "type": "edit_check", "name": "Ermias", "yaml": file.replace("melee: a", "melee: kick")}),
+        "edit_checked",
+    )
+    .await;
+    assert_eq!(back["config"]["combat"]["melee"], "kick");
+    // Text that doesn't read has no parsed file.
+    let broken = ask(
+        &mut ws,
+        json!({"v": 1, "type": "edit_check", "name": "Ermias", "yaml": "name: [\n"}),
+        "edit_checked",
+    )
+    .await;
+    assert_eq!(broken["config"], serde_json::Value::Null);
+    server.shutdown().await;
+    sm.stop().await.unwrap();
+}

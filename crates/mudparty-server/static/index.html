@@ -157,6 +157,19 @@
   .found .field { font-family: ui-monospace, Consolas, monospace; }
   .editor-foot { display: flex; gap: 8px; align-items: center; }
   .editor-foot .state { margin-right: auto; }
+  .form { display: flex; flex-direction: column; gap: 8px; min-height: min(40vh, 360px); }
+  .form-row { display: grid; grid-template-columns: 140px 1fr; gap: 8px; align-items: start; }
+  .form-row > label { color: var(--dim); padding-top: 4px; }
+  .form-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .form-controls .problem, .form-controls .badge, .form-controls .note { flex-basis: 100%; }
+  .form input:not([type=checkbox]), .form select { font: inherit; padding: 3px 6px; border: 1px solid var(--line);
+    border-radius: 4px; background: var(--bg); color: var(--ink); }
+  .form input.num { width: 7em; }
+  .form .list { display: flex; flex-direction: column; gap: 4px; flex-basis: 100%; }
+  .form .list-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .form .list-row input:not([type=checkbox]) { flex: 1; min-width: 10em; }
+  .form label.check { display: inline-flex; gap: 2px; align-items: center; }
+  button.small { padding: 1px 7px; }
 </style>
 </head>
 <body>
@@ -572,6 +585,18 @@ function openEditor(name) {
   if (!editorBox.open) editorBox.showModal();
 }
 
+// A form save rewrites the file: one with comments asks first (design §16.2).
+function saveEditor() {
+  const st = editor.state();
+  if (!st || !st.canSave) return;
+  if (st.losesComments) {
+    if (!confirm("Saving from the forms rewrites the file, and its comments are lost. Save?")) return;
+    editor.save({ loseComments: true });
+  } else {
+    editor.save();
+  }
+}
+
 // Escape and ✕ ask first when there are unsaved changes.
 function closeEditor() {
   if (!editor.mayClose() && !confirm("Close the editor and lose your changes?")) return;
@@ -597,6 +622,255 @@ function editorStatus(st) {
   }
 }
 
+// The form tabs (#112, design §16.1): each edits the parsed file through editor.edit(fn).
+// Inputs commit on change, not on each key, and a half-typed input survives a redraw.
+const TAB_LABELS = { character: "Character", login: "Login", combat: "Combat", rest: "Rest",
+  party: "Party", gear: "Gear", routine: "Routine", yaml: "YAML" };
+
+/// Problems and findings at `path` or below it, for a form's row.
+function foundAt(st, path) {
+  const at = (f) => f === path || f.startsWith(path + ".") || f.startsWith(path + "[");
+  return [
+    ...st.problems.filter((p) => p.field && at(p.field))
+      .map((p) => el("div", { class: "problem" }, p.why)),
+    ...st.findings.filter((f) => f.field && at(f.field))
+      .map((f) => el("div", { class: f.level === "note" ? "note" : "badge" }, `${f.level}: ${f.why}`)),
+  ];
+}
+
+/// A labelled row, with what's found at `path` under it.
+function row(st, label, path, ...controls) {
+  return el("div", { class: "form-row" },
+    el("label", {}, label),
+    el("div", { class: "form-controls" }, ...controls,
+      ...(path ? foundAt(st, path) : [])));
+}
+
+function textIn(key, value, commit, attrs = {}) {
+  const i = el("input", Object.assign({ "data-key": key, value: value ?? "" }, attrs));
+  i.addEventListener("change", () => commit(i.value));
+  return i;
+}
+
+function checkIn(key, on, commit, label) {
+  const i = el("input", { type: "checkbox", "data-key": key });
+  i.checked = !!on;
+  i.addEventListener("change", () => commit(i.checked));
+  return el("label", { class: "check" }, i, " ", label || "");
+}
+
+function selectIn(key, value, options, commit) {
+  const s = el("select", { "data-key": key },
+    ...options.map(([v, label]) => el("option", { value: v, selected: v === (value ?? "") }, label)));
+  s.addEventListener("change", () => commit(s.value));
+  return s;
+}
+
+function small(label, onclick, title) {
+  return el("button", { class: "small", onclick, title: title || label }, label);
+}
+
+/// An amount as typed: `40%` stays a string, `12` becomes points, empty is none.
+function amount(text) {
+  const t = text.trim();
+  if (!t) return undefined;
+  if (/^\d+$/.test(t)) return Number(t);
+  return t;
+}
+
+function setOrDrop(obj, key, value) {
+  if (value === undefined || value === null || value === "") delete obj[key];
+  else obj[key] = value;
+}
+
+function names(text) {
+  return text.split(",").map((n) => n.trim()).filter(Boolean);
+}
+
+/// A datalist of `values`, its id returned, for inputs that offer choices as you type.
+function datalist(id, values) {
+  return el("datalist", { id }, ...values.map((v) => el("option", { value: v })));
+}
+
+function characterTab(st, c, ch) {
+  const classes = (ch ? ch.classes : []).map((k) => [k.name, k.name]);
+  if (c.class && !classes.some(([v]) => v === c.class)) classes.push([c.class, c.class]);
+  return [
+    row(st, "Class", "class", selectIn("class", c.class, [["", "(none)"], ...classes],
+      (v) => editor.edit((x) => setOrDrop(x, "class", v)))),
+    row(st, "Autostart", "autostart", checkIn("autostart", c.autostart,
+      (v) => editor.edit((x) => { x.autostart = v; }),
+      "no longer used: log characters in from the Characters page")),
+  ];
+}
+
+function loginTab(st, c) {
+  const l = c.login;
+  if (!l) {
+    return [row(st, "Login", "login", el("span", { class: "note" }, "No login: this character can't run as a bot. "),
+      small("Add a login", () => editor.edit((x) => { x.login = { account: x.name, steps: "default-silvermere", takeover: true }; })))];
+  }
+  return [
+    row(st, "Account", "login.account", textIn("login.account", l.account,
+      (v) => editor.edit((x) => { x.login.account = v.trim(); }))),
+    row(st, "Password", null, (() => {
+      const i = el("input", { type: "password", "data-key": "password", autocomplete: "new-password",
+        placeholder: st.passwordSet ? "set (type to change)" : "not set", value: st.password });
+      i.addEventListener("change", () => editor.setPassword(i.value));
+      return i;
+    })(), el("span", { class: "note" }, "Written to secrets.yaml, and never shown again.")),
+    row(st, "Takeover", "login.takeover", checkIn("login.takeover", l.takeover,
+      (v) => editor.edit((x) => { x.login.takeover = v; }), "answer Y when it's already logged on")),
+    row(st, "", null, small("Remove the login", () => editor.edit((x) => { delete x.login; }))),
+  ];
+}
+
+function combatTab(st, c, ch) {
+  const cb = c.combat;
+  const rules = cb.targeting.map(ruleView);
+  const putRules = (list) => editor.edit((x) => { x.combat.targeting = list.map(ruleFrom); });
+  const cls = ch && c.class ? ch.classes.find((k) => k.name.toLowerCase() === c.class.toLowerCase()) : null;
+  const spells = ch ? castable(ch.spells, cls) : [];
+  const spellOptions = (cur) => {
+    const opts = spells.map((s) => [s.short, `${s.short} — ${s.name} (${s.mana} mana)`]);
+    if (cur && !opts.some(([v]) => v === cur)) opts.unshift([cur, `${cur} (not this class's)`]);
+    return opts;
+  };
+  const ruleRows = rules.map((r, i) => el("div", { class: "list-row" },
+    selectIn(`rule${i}`, r.rule, [["kill_order", "kill order"], ["priority", "priority"],
+      ["assist_leader", "assist the leader"], ["fight_back", "fight back"]],
+      (v) => { const next = [...rules]; next[i] = { rule: v, on: true, names: v === "priority" ? r.names : [] }; putRules(next); }),
+    r.rule === "priority"
+      ? textIn(`rule${i}.names`, r.names.join(", "), (v) => { const next = [...rules]; next[i] = { ...r, names: names(v) }; putRules(next); },
+          { list: "monster-names", placeholder: "monster names, commas between; * matches any" })
+      : checkIn(`rule${i}.on`, r.on, (v) => { const next = [...rules]; next[i] = { ...r, on: v }; putRules(next); }, "on"),
+    small("↑", () => putRules(move(rules, i, -1)), "Move up"),
+    small("↓", () => putRules(move(rules, i, 1)), "Move down"),
+    small("✕", () => putRules(rules.filter((_, j) => j !== i)), "Remove")));
+  const tierRows = cb.tiers.map((t, i) => el("div", { class: "list-row" },
+    selectIn(`tier${i}`, t.spell, spellOptions(t.spell), (v) => editor.edit((x) => { x.combat.tiers[i].spell = v; })),
+    textIn(`tier${i}.mp`, t.min_mp, (v) => editor.edit((x) => { x.combat.tiers[i].min_mp = Number(v) || 0; }),
+      { type: "number", min: 0, title: "cast while MP is at least", class: "num" }),
+    small("✕", () => editor.edit((x) => { x.combat.tiers.splice(i, 1); }), "Remove")));
+  const roomRows = cb.room_tiers.map((t, i) => el("div", { class: "list-row" },
+    selectIn(`room${i}`, t.spell, spellOptions(t.spell), (v) => editor.edit((x) => { x.combat.room_tiers[i].spell = v; })),
+    textIn(`room${i}.mp`, t.min_mp, (v) => editor.edit((x) => { x.combat.room_tiers[i].min_mp = Number(v) || 0; }),
+      { type: "number", min: 0, title: "cast while MP is at least", class: "num" }),
+    textIn(`room${i}.n`, t.min_enemies, (v) => editor.edit((x) => { x.combat.room_tiers[i].min_enemies = Number(v) || 1; }),
+      { type: "number", min: 1, title: "with at least this many enemies", class: "num" }),
+    small("✕", () => editor.edit((x) => { x.combat.room_tiers.splice(i, 1); }), "Remove")));
+  const first = spells[0] ? spells[0].short : "";
+  return [
+    row(st, "Targeting", "combat.targeting", el("div", { class: "list" }, ...ruleRows,
+      small("+ rule", () => putRules([...rules, { rule: "kill_order", on: true, names: [] }])))),
+    row(st, "Melee", "combat.melee", textIn("combat.melee", cb.melee === "none" ? "" : cb.melee,
+      (v) => editor.edit((x) => { x.combat.melee = v.trim() || "none"; }),
+      { placeholder: "none (a, attack, bash…)" })),
+    row(st, "Spell tiers", "combat.tiers", el("div", { class: "list" }, ...tierRows,
+      spells.length ? small("+ tier", () => editor.edit((x) => { x.combat.tiers.push({ spell: first, min_mp: 0 }); }))
+        : el("span", { class: "note" }, cls ? `A ${cls.name} has no spells.` : "Pick a class for its spells."))),
+    row(st, "Room tiers", "combat.room_tiers", el("div", { class: "list" }, ...roomRows,
+      spells.length ? small("+ room tier", () => editor.edit((x) => { x.combat.room_tiers.push({ spell: first, min_mp: 0, min_enemies: 2 }); })) : null)),
+    cb.by_level && cb.by_level.length ? row(st, "By level", "combat.by_level",
+      el("span", { class: "note" }, `${cb.by_level.length} level block(s): edited in the YAML tab.`)) : null,
+    row(st, "Switches", "automation",
+      checkIn("auto.combat", c.automation.combat, (v) => editor.edit((x) => { x.automation.combat = v; }), "combat"),
+      checkIn("auto.nuke", c.automation.nuke, (v) => editor.edit((x) => { x.automation.nuke = v; }), "attack spells"),
+      checkIn("auto.rest", c.automation.rest, (v) => editor.edit((x) => { x.automation.rest = v; }), "rest")),
+  ];
+}
+
+function restTab(st, c, ch) {
+  const r = c.rest;
+  const cls = ch && c.class ? ch.classes.find((k) => k.name.toLowerCase() === c.class.toLowerCase()) : null;
+  const pool = (which, key) => textIn(`rest.${which}.${key}`, r[which][key],
+    (v) => editor.edit((x) => setOrDrop(x.rest[which], key, amount(v))),
+    { placeholder: "40% or points", class: "num" });
+  return [
+    row(st, "Start below", "rest.start_when_any", "HP ", pool("start_when_any", "hp"), " MP ", pool("start_when_any", "mp"),
+      el("span", { class: "note" }, " either one")),
+    row(st, "Stop at", "rest.stop_when_all", "HP ", pool("stop_when_all", "hp"), " MP ", pool("stop_when_all", "mp"),
+      el("span", { class: "note" }, " both")),
+    row(st, "Command", "rest.command", selectIn("rest.command", r.command,
+      [["rest", "rest"], ["meditate", "meditate"]], (v) => editor.edit((x) => { x.rest.command = v; })),
+      cls && cls.magery !== 5 && r.command === "meditate" ? el("span", { class: "note" }, " (check the class can meditate)") : null),
+    row(st, "Tell the leader", "rest.tell_leader", checkIn("rest.tell_leader", r.tell_leader,
+      (v) => editor.edit((x) => { x.rest.tell_leader = v; }), "@wait at the start, @ok at the end")),
+  ];
+}
+
+function partyTab(st, c) {
+  const p = c.party;
+  const rm = c.remote;
+  return [
+    row(st, "Leader", "party.leader", textIn("party.leader", p.leader,
+      (v) => editor.edit((x) => setOrDrop(x.party, "leader", v.trim())), { list: "character-names", placeholder: "none" })),
+    row(st, "Invite by injection", "party.invite_by_injection", checkIn("party.invite_by_injection", p.invite_by_injection,
+      (v) => editor.edit((x) => { x.party.invite_by_injection = v; }), "when the leader is the main character, played through MudPlay")),
+    row(st, "Role", "party.role", selectIn("party.role", p.role, [["member", "member"], ["leader", "leader"]],
+      (v) => editor.edit((x) => { x.party.role = v; }))),
+    row(st, "Allowed", "remote.allow", textIn("remote.allow", rm.allow.join(", "),
+      (v) => editor.edit((x) => { x.remote.allow = names(v); }), { list: "character-names", placeholder: "who may send @ commands, commas between" })),
+    row(st, "Channels", "remote.channels", ...["telepath", "gangpath"].map((ch) =>
+      checkIn(`remote.${ch}`, rm.channels.includes(ch), (on) => editor.edit((x) => {
+        x.remote.channels = ["telepath", "gangpath"].filter((k) => k === ch ? on : x.remote.channels.includes(k));
+      }), ch))),
+    row(st, "Warn refused", "remote.warn_denied", checkIn("remote.warn_denied", rm.warn_denied,
+      (v) => editor.edit((x) => { x.remote.warn_denied = v; }), "answer a refused command")),
+  ];
+}
+
+function gearTab(st, c) {
+  const rows = c.gear.map((g, i) => el("div", { class: "list-row" },
+    textIn(`gear${i}`, g.item, (v) => editor.edit((x) => { x.gear[i].item = v.trim(); }), { list: "item-names", placeholder: "item, as the shop lists it" }),
+    selectIn(`gear${i}.use`, g.use, [["wield", "wield"], ["wear", "wear"], ["light", "light"]],
+      (v) => editor.edit((x) => { x.gear[i].use = v; })),
+    textIn(`gear${i}.at`, typeof g.at === "string" ? g.at : (g.at && g.at.room ? `${g.at.room}` : ""),
+      (v) => editor.edit((x) => setOrDrop(x.gear[i], "at", v.trim())), { placeholder: "shop (any that sells it)" }),
+    small("✕", () => editor.edit((x) => { x.gear.splice(i, 1); }), "Remove")));
+  return [row(st, "Gear", "gear", el("div", { class: "list" }, ...rows,
+    small("+ item", () => editor.edit((x) => { x.gear.push({ item: "", use: "wear" }); }))),
+    el("span", { class: "note" }, "A routine's gear rule buys and puts these on."))];
+}
+
+function routineTab(st, c, ch) {
+  const r = c.routine;
+  if (r && typeof r === "object" && !("use" in r)) {
+    return [row(st, "Routine", "routine", el("span", { class: "note" }, "Written in the file: edited in the YAML tab."))];
+  }
+  const name = typeof r === "string" ? r : r ? r.use : "";
+  const withs = r && typeof r === "object" ? r.with || {} : {};
+  const known = ch ? ch.routines : [];
+  const opts = [["", "(none)"], ...known.map((k) => [k.name, k.name])];
+  if (name && !opts.some(([v]) => v === name)) opts.push([name, `${name} (no such file)`]);
+  const def = known.find((k) => k.name === name);
+  const set = (w) => editor.edit((x) => {
+    const kept = Object.fromEntries(Object.entries(w).filter(([, v]) => v !== ""));
+    x.routine = Object.keys(kept).length ? { use: name, with: kept } : name;
+  });
+  return [
+    row(st, "Routine", "routine", selectIn("routine", name, opts,
+      (v) => editor.edit((x) => { if (v) x.routine = v; else delete x.routine; }))),
+    ...(def ? Object.entries(def.params).map(([p, d]) => row(st, p, `routine.with.${p}`,
+      textIn(`routine.${p}`, withs[p] ?? "", (v) => set(Object.assign({}, withs, { [p]: v.trim() })), { placeholder: String(d) }))) : []),
+  ];
+}
+
+/// The open tab's form, or the YAML tab's panes.
+function formBody(st) {
+  const c = st.config;
+  const ch = st.choices;
+  const tab = { character: characterTab, login: loginTab, combat: combatTab, rest: restTab,
+    party: partyTab, gear: gearTab, routine: routineTab }[st.tab];
+  const kept = unformed(c);
+  return el("div", { class: "form" },
+    kept.length ? el("div", { class: "note" }, `Kept as written, and edited in the YAML tab: ${kept.join(", ")}.`) : null,
+    ...tab(st, c, ch).filter(Boolean),
+    datalist("monster-names", ch ? ch.monsters : []),
+    datalist("character-names", ch ? ch.characters : []),
+    datalist("item-names", ch ? ch.items.map((i) => i.item) : []));
+}
+
 function drawEditor() {
   const st = editor.state();
   if (!st) { editorBox.replaceChildren(); return; }
@@ -612,7 +886,7 @@ function drawEditor() {
         mine.setRangeText("  ", mine.selectionStart, mine.selectionEnd, "end");
         editor.type(mine.value);
       }
-      if (e.key === "s" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); editor.save(); }
+      if (e.key === "s" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveEditor(); }
     });
   }
   // Redrawing moves the box, which loses its focus, caret and scroll: keep them.
@@ -634,21 +908,42 @@ function drawEditor() {
     el("button", { onclick: () => editor.takeTheirs() }, "Load theirs"),
     el("button", { onclick: () => editor.keepMine() }, "Keep mine"),
   ] : [];
+  // A half-typed form input survives the redraw, by its key.
+  const active = document.activeElement;
+  const typing = active && active.dataset && active.dataset.key && editorBox.contains(active)
+    ? { key: active.dataset.key, value: active.value, at: active.selectionStart } : null;
+  const tabs = el("div", { class: "tabs" }, ...TABS.map((t) => el("button", {
+    class: st.tab === t ? "on" : "", onclick: () => editor.setTab(t) }, TAB_LABELS[t])));
+  const body = st.tab === "yaml" || !st.config
+    ? el("div", { class: "yaml-panes" }, ...panes)
+    : formBody(st);
   editorBox.replaceChildren(
     el("div", { class: "sheet-head" },
       el("span", { class: "name" }, st.name),
       el("span", { class: "note" }, `characters/${st.name}.yaml`),
       el("button", { class: "close", onclick: closeEditor, "aria-label": "Close" }, "✕")),
+    tabs,
     el("div", { class: "sheet-body" },
       st.comments ? el("div", { class: "note" },
         "This file has comments. The YAML tab keeps them; saving from a form would not.") : null,
-      el("div", { class: "yaml-panes" }, ...panes),
+      st.tabNote ? el("div", { class: "badge" }, st.tabNote) : null,
+      body,
       found,
       el("div", { class: "editor-foot" },
         el("span", { class: "state note" }, editorStatus(st)),
         ...conflictActs,
-        el("button", { disabled: !st.canSave, onclick: () => editor.save(),
+        el("button", { disabled: !st.canSave, onclick: saveEditor,
                        title: "Save (Ctrl+S)" }, "Save"))));
+  if (typing) {
+    const again = editorBox.querySelector(`[data-key="${CSS.escape(typing.key)}"]`);
+    if (again) {
+      if (again.type !== "checkbox") again.value = typing.value;
+      again.focus();
+      if (typeof typing.at === "number" && again.setSelectionRange && again.type !== "number") {
+        again.setSelectionRange(typing.at, typing.at);
+      }
+    }
+  }
   if (focused) {
     mine.focus();
     mine.setSelectionRange(from, to);
