@@ -73,7 +73,16 @@ The game gives only what the banker can carry (three coins weigh 1). When it tak
 
 The page can also send money the other way, for a training fee say: the **give money** order, `25 silver` to a member in the same room.
 
-Bank runs and shopping come next ([#99](https://github.com/jyurkiw/mudparty/issues/99), [#100](https://github.com/jyurkiw/mudparty/issues/100)).
+**Bank runs.** When the banker is in a bank (a room whose file says `shop: { type: bank }`; run `places compile` for them), it puts the party's money in:
+
+1. It deposits everything above `banker_keeps` (`deposit <copper>`, nine digits at most). The game changes its purse up into the fewest coins.
+2. Its purse is lighter, so its sheet shows room, and the members there give it their coins (above).
+3. Once the giving has been quiet for 5 seconds it deposits again, and so on until a round brings nothing in. A party can hold more coins than one character can carry, so a run often takes several deposits.
+4. `bankbook`: the panel shows what's **on deposit**.
+
+A run starts by itself when the banker comes into a bank holding more than `banker_keeps`, or while a member holds more than `keep`. It also starts from the panel's **Bank run** button, or `@bank` from an allowed player. Each deposit shows on the banker's card, and the run ends with `bank run done: 2 deposits, 120000 copper on deposit`. A banker played in MudPlay doesn't bank by itself, or on the button, yet. A member not in the bank room keeps its coins until the next run.
+
+Shopping comes next ([#100](https://github.com/jyurkiw/mudparty/issues/100)).
 
 **How a bot joins**, once it's in the game:
 
@@ -138,6 +147,7 @@ remote:
 | `@ok` | Ends a `@wait` hold. | nothing |
 | `@invite` | The bot invites the sender into its party. | nothing; refused with `{I'm following <leader>; denied.}` while it follows someone |
 | `@join [leader]` | The bot joins the sender's party, or the named leader's. | nothing; refused the same way, unless it's from the leader already followed |
+| `@bank` | If the bot is its party's banker and stands in a bank, a bank run, as the panel's button. | nothing; ignored by any other member |
 
 - A switch you set stays set across reconnects, until the bot is stopped.
 - `@where`, `@status` and `@exp` ask the game first (`/room`, or `exp`). One question serves every query waiting on it, and after 5 s with no answer the reply says what's known (`Location unknown`).

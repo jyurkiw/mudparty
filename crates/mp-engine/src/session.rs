@@ -25,6 +25,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
+use crate::bank::{BankRun, BankSettings};
 use crate::capture::{Captured, Capturer};
 use crate::combat::{AllyHp, Combat, CombatSettings};
 use crate::give::{GiveSettings, Giver};
@@ -49,6 +50,9 @@ const WALK_STEP_WAIT: Duration = Duration::from_secs(10);
 const GEAR_WAIT: Duration = Duration::from_secs(10);
 /// While holding coins for the banker and not seeing it, how often to look (#98).
 const GIVE_LOOK: Duration = Duration::from_secs(20);
+/// In a bank run, how long without coins coming in before the next deposit (#99): long
+/// enough for the banker's sheet to show its room and the members to give again.
+const BANK_QUIET: Duration = Duration::from_secs(5);
 /// How long the page's ask for a command's output may go unanswered (help, look).
 const CAPTURE_WAIT: Duration = Duration::from_secs(15);
 
@@ -249,6 +253,9 @@ pub enum Command {
         keep: u64,
         room: Option<i64>,
     },
+    /// A bank run (#99): the banker, in a bank, deposits all above `keeps` copper, round
+    /// after round while the members give, then reads its bankbook.
+    BankRun { keeps: u64 },
     /// Attack this monster first, until it dies (`@kill`, the web page's kill box).
     Kill { target: String },
     /// An order from the web page, carried out as the @ command that does the same
@@ -325,6 +332,10 @@ pub enum Report {
     },
     /// Something worth a line on the card: coins given, a banker that refused (#98).
     Note(String),
+    /// The bankbook's balance at this bank, in copper (#99).
+    Banked(u64),
+    /// `@bank` (#99): a bank run asked for; the server starts it if this is the banker.
+    BankAsked,
     /// A line the session sent to the game (never a password).
     Sent(String),
     /// Where joining the leader's party stands.
@@ -831,6 +842,7 @@ impl Runner {
                 self.auto.held_by = held.into_iter().collect();
             }
             Effect::Ok(who) => self.auto.held_by.retain(|h| !h.eq_ignore_ascii_case(&who)),
+            Effect::Bank => self.report(Report::BankAsked),
             Effect::Join(leader) => {
                 let retry = self
                     .spec
@@ -1397,6 +1409,11 @@ impl Runner {
             let (b, keep, room) = self.banker.clone();
             giver.set_banker(b, keep, room);
         }
+        // A bank run (#99), when the server asks for one.
+        let mut bank = BankRun::new(BankSettings {
+            quiet: BANK_QUIET,
+            retry: GEAR_WAIT,
+        });
         // A changed file waiting for a safe point (#94), and the file's switches before it.
         let mut pending: Option<(Box<LiveConfig>, Automation)> = None;
         let mut party = self.spec.party.clone().map(PartyJoin::new);
@@ -1464,6 +1481,7 @@ impl Runner {
                         if in_game && let Some(part) = sheet.on_item(&t.item) {
                             if let SheetPart::Inventory(inv) = &part {
                                 giver.on_inventory(&inv.coins);
+                                bank.on_inventory(&inv.coins, Instant::now());
                             }
                             let kind = match &part {
                                 SheetPart::Status(_) => "status",
@@ -1704,6 +1722,14 @@ impl Runner {
                                 self.decision("give", json!({"note": note}));
                                 self.report(Report::Note(note));
                             }
+                            let was = bank.balance();
+                            for note in bank.on_item(&t.item, Instant::now()) {
+                                self.decision("bank", json!({"note": note}));
+                                self.report(Report::Note(note));
+                            }
+                            if let Some(c) = bank.balance().filter(|c| Some(*c) != was) {
+                                self.report(Report::Banked(c));
+                            }
                         }
                         self.watch_states(&party, &rester, &combat, &mut seen);
                     }
@@ -1837,6 +1863,10 @@ impl Runner {
                         self.decision("banker", json!({"banker": banker, "keep": keep, "room": room}));
                         self.banker = (banker.clone(), keep, room);
                         giver.set_banker(banker, keep, room);
+                    }
+                    Some(Command::BankRun { keeps }) => {
+                        self.decision("bank_run", json!({"keeps": keeps, "running": bank.running()}));
+                        bank.start(keeps, Instant::now());
                     }
                     Some(Command::Ally { name, hp }) => {
                         self.ally(&name, hp);
@@ -2000,6 +2030,14 @@ impl Runner {
                             }
                             pacer.push(line);
                         }
+                        // The bank run (#99), as calm as the giving.
+                        if calm && bank.take_inventory_due() {
+                            pacer.push("i");
+                        }
+                        if let Some(line) = bank.next(now, calm) {
+                            self.decision("bank", json!({"command": line}));
+                            pacer.push(line);
+                        }
                         let ended = self.watch_walk(&mut walker, &mut walk_seen);
                         if let Some(run) = running.as_mut().filter(|_| seat.is_none() && !unattended) {
                             self.feed_gear(run, None, &mut pacer, now);
@@ -2133,6 +2171,8 @@ async fn run_from(
                         Some(Command::Banker { banker, keep, room }) => {
                             r.banker = (banker, keep, room);
                         }
+                        // No link: a run starts again when the banker next enters a bank.
+                        Some(Command::BankRun { .. }) => {}
                         // No link: the next one is built from the new file.
                         Some(Command::Apply(live)) => {
                             r.take_spec(&live);

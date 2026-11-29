@@ -163,6 +163,9 @@ pub enum Order {
     /// or `2 gold 5 silver`, a `give` for each coin named. For a training fee, say: the
     /// banker gives nothing back by itself.
     GiveMoney { to: String, amount: String },
+    /// A bank run (#99): for the party's banker, in a bank. Deposits all above the party
+    /// file's `banker_keeps`, round after round as the members give, then the bankbook.
+    BankRun,
     /// Send `line` and give the page its output, under the page's `id` (`help strength`,
     /// `look club`). Played in MudPlay, the line is injected.
     Capture { id: String, line: String },
@@ -645,6 +648,13 @@ impl Server {
             Order::Pause => Command::Do(Effect::Stop(true)),
             Order::Resume => Command::Do(Effect::Stop(false)),
             Order::Refresh => Command::RefreshSheet,
+            Order::BankRun => {
+                let Some(keeps) = self.banker_keeps(name) else {
+                    return Err(format!("{name} isn't its party's banker"));
+                };
+                self.record("bank_run", json!({"character": name, "by": "order"}));
+                Command::BankRun { keeps }
+            }
             Order::GiveMoney { to, amount } => {
                 let lines = give_lines(&to, &amount)?;
                 let bots = self.bots.lock().expect("bots lock");
@@ -1116,6 +1126,12 @@ impl Server {
                         json!({"character": who, "why": format!("{off:?}")}),
                     );
                 }
+                let was_room = me
+                    .cards
+                    .lock()
+                    .expect("cards lock")
+                    .get(&who)
+                    .and_then(|c| c.room.as_ref().map(|r| (r.map, r.room)));
                 let was_unattended = me
                     .cards
                     .lock()
@@ -1152,6 +1168,13 @@ impl Server {
                 // A sheet or a coming and going changes who banks and how much it can carry.
                 if matches!(report, Report::Sheet(_) | Report::State(_)) {
                     me.push_bankers();
+                }
+                if matches!(report, Report::Room { .. }) {
+                    me.bank_on_entering(&who, was_room);
+                }
+                // `@bank` from an allowed player: as the panel's button.
+                if matches!(report, Report::BankAsked) {
+                    let _ = me.order(&who, Order::BankRun);
                 }
                 match &report {
                     // MudPlay dropped: a bot now, taking the page's orders.
@@ -1244,6 +1267,59 @@ impl Server {
                 });
                 told.insert(name.clone(), now);
             }
+        }
+    }
+
+    /// `name`'s `banker_keeps` in copper, if it's the banker of a party with money (#99).
+    fn banker_keeps(&self, name: &str) -> Option<u64> {
+        self.parties().into_iter().find_map(|p| {
+            let money = p.money.as_ref()?;
+            let banker = p.banker.as_ref()?;
+            (banker.name == name).then_some(money.banker_keeps.0)
+        })
+    }
+
+    /// A bank run by itself (#99, design §15.5): the banker came into a bank from another
+    /// room, and has money above `banker_keeps` or a member holds some above its `keep`. A
+    /// banker played in MudPlay banks only when asked.
+    fn bank_on_entering(&self, name: &str, was: Option<(u32, u32)>) {
+        let Some(keeps) = self.banker_keeps(name) else {
+            return;
+        };
+        let parties = self.parties();
+        let Some(p) = parties
+            .iter()
+            .find(|p| p.banker.as_ref().is_some_and(|b| b.name == name))
+        else {
+            return;
+        };
+        let keep = p.money.as_ref().map_or(0, |m| m.keep.0);
+        let due = {
+            let cards = self.cards.lock().expect("cards lock");
+            let Some(here) = cards.get(name).and_then(|c| c.room.clone()) else {
+                return;
+            };
+            if here.shop.as_deref() != Some("bank") || was == Some((here.map, here.room)) {
+                return;
+            }
+            let value = |n: &str| cards.get(n).and_then(|c| c.sheet.coins_value);
+            value(name).is_none_or(|v| v > keeps)
+                || p.members
+                    .iter()
+                    .filter(|m| *m != name)
+                    .any(|m| value(m).is_some_and(|v| v > keep))
+        };
+        if !due {
+            return;
+        }
+        let bots = self.bots.lock().expect("bots lock");
+        if let Some(b) = bots.get(name).filter(|b| !b.seated) {
+            b.handle.send(Command::BankRun { keeps });
+            drop(bots);
+            self.record(
+                "bank_run",
+                json!({"character": name, "by": "entering a bank"}),
+            );
         }
     }
 

@@ -307,6 +307,12 @@ fn invite_invites_the_sender_unless_the_bot_follows_someone() {
 }
 
 #[test]
+fn bank_asks_for_a_bank_run() {
+    // The server knows who banks: the session passes the ask on (#99).
+    assert_eq!(run(tele("Raijin", "@bank")), vec![Effect::Bank]);
+}
+
+#[test]
 fn join_joins_the_sender_or_the_leader_named() {
     assert_eq!(
         run(tele("Raijin", "@join")),
