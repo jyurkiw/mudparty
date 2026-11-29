@@ -126,6 +126,23 @@ pub struct TextLine {
     pub text: String,
 }
 
+/// What the sheet's item actions do (#101).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemAction {
+    /// `give <item> to <member>`.
+    Give,
+    /// `equip <item>`: worn or wielded, as the item is made.
+    Equip,
+    /// `remove <item>`, for an item worn or held.
+    Remove,
+    /// `drop <item>`.
+    Drop,
+    /// Through the party's banker (#100), or `sell <item>` in a shop for a character with
+    /// none.
+    Sell,
+}
+
 /// An order from the web page (design §4.2) for one character.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(tag = "order", rename_all = "snake_case")]
@@ -172,6 +189,14 @@ pub enum Order {
     /// Sell an item carried (#100): the member gives it to its party's banker, in the same
     /// room, who sells it at its own price at the next shop that buys it.
     Sell { item: String },
+    /// One of the sheet's item actions (#101): sent through the bot's pacing, then the
+    /// sheet read again. `to` is the member a give goes to.
+    Item {
+        action: ItemAction,
+        item: String,
+        #[serde(default)]
+        to: Option<String>,
+    },
     /// Send `line` and give the page its output, under the page's `id` (`help strength`,
     /// `look club`). Played in MudPlay, the line is injected.
     Capture { id: String, line: String },
@@ -672,6 +697,7 @@ impl Server {
                 Command::BankRun { keeps }
             }
             Order::Sell { item } => return self.sell(name, &item),
+            Order::Item { action, item, to } => return self.item_action(name, action, &item, to),
             Order::Shop => {
                 if self.banker_keeps(name).is_none() {
                     return Err(format!("{name} isn't its party's banker"));
@@ -1510,6 +1536,10 @@ impl Server {
             b.handle.send(Command::Do(Effect::Send(format!(
                 "give {item} to {banker}"
             ))));
+            // The member's sheet shows it gone (#101).
+            if !b.seated {
+                b.handle.send(Command::RefreshSheet);
+            }
         }
         let list = {
             let mut lists = self.to_sell.lock().expect("sell lock");
@@ -1531,6 +1561,80 @@ impl Server {
         } else {
             format!("{name} gives {item} to {banker}, to sell")
         })
+    }
+
+    /// A sheet item action (#101): checked against the sheet, sent, then the sheet again
+    /// (for a bot; a character played in MudPlay has its line injected, and its sheet fills
+    /// when it types `i`).
+    fn item_action(
+        &self,
+        name: &str,
+        action: ItemAction,
+        item: &str,
+        to: Option<String>,
+    ) -> Result<String, String> {
+        let item = item.trim();
+        let (place, room_shop) = {
+            let cards = self.cards.lock().expect("cards lock");
+            let c = cards
+                .get(name)
+                .ok_or_else(|| format!("no character {name}"))?;
+            let found = c
+                .sheet
+                .inventory
+                .as_ref()
+                .and_then(|i| i.items.iter().find(|x| x.name.eq_ignore_ascii_case(item)))
+                .map(|x| x.place.clone());
+            (found, c.room.as_ref().and_then(|r| r.shop.clone()))
+        };
+        let Some(place) = place else {
+            return Err(format!("{name}'s sheet doesn't show {item}"));
+        };
+        let line = match action {
+            ItemAction::Give => {
+                let to = to
+                    .filter(|t| !t.trim().is_empty())
+                    .ok_or_else(|| format!("give {item} to whom?"))?;
+                if !to.chars().all(|ch| ch.is_ascii_alphanumeric()) {
+                    return Err(format!("{to:?} isn't a character's name"));
+                }
+                format!("give {item} to {to}")
+            }
+            ItemAction::Equip => format!("equip {item}"),
+            ItemAction::Remove if place.is_none() => {
+                return Err(format!("{name} isn't wearing or holding {item}"));
+            }
+            ItemAction::Remove => format!("remove {item}"),
+            ItemAction::Drop => format!("drop {item}"),
+            ItemAction::Sell => {
+                // A party's banker sells for it, at the banker's charm.
+                let banker = self.parties().into_iter().find_map(|p| {
+                    p.money.as_ref()?;
+                    let b = p.banker.as_ref()?.name.clone();
+                    p.members.iter().any(|m| m == name).then_some(b)
+                });
+                if banker.is_some() {
+                    return self.sell(name, item);
+                }
+                if room_shop.is_none() {
+                    return Err(format!(
+                        "{name} isn't in a shop, and has no banker to sell for it"
+                    ));
+                }
+                format!("sell {item}")
+            }
+        };
+        let bots = self.bots.lock().expect("bots lock");
+        let Some(b) = bots.get(name) else {
+            return Err(format!("{name} isn't running"));
+        };
+        b.handle.send(Command::Do(Effect::Send(line.clone())));
+        if !b.seated {
+            b.handle.send(Command::RefreshSheet);
+        }
+        drop(bots);
+        self.record("item_action", json!({"character": name, "line": line}));
+        Ok(format!("{name}: {line}"))
     }
 
     /// The banker's list items this shop buys (a shop buys what it sells), to sell now.
