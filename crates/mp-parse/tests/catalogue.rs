@@ -235,6 +235,46 @@ fn cases() -> Vec<Case> {
             vec![E::CannotAccept { who: s("Kaelen") }],
         ),
         msg("give_forbidden", Msg::GiveForbidden, vec![E::GiveForbidden]),
+        msg(
+            "shop_sold",
+            Msg::ShopSold {
+                item: s("club"),
+                n: 2,
+                coin: s("copper farthings"),
+            },
+            vec![E::Sold {
+                item: s("club"),
+                n: 2,
+            }],
+        ),
+        msg(
+            "shop_cannot_sell",
+            Msg::ShopCannotSell { item: s("club") },
+            vec![E::SellRefused {
+                text: s("You cannot sell club here."),
+            }],
+        ),
+        msg(
+            "shop_dont_have",
+            Msg::ShopDontHave { item: s("club") },
+            vec![E::SellRefused {
+                text: s("You don't have club to sell!"),
+            }],
+        ),
+        msg(
+            "shop_may_not_sell",
+            Msg::ShopMayNotSell,
+            vec![E::SellRefused {
+                text: s("You may not sell that item!"),
+            }],
+        ),
+        msg(
+            "shop_gang_no_sell",
+            Msg::ShopGangNoSell,
+            vec![E::SellRefused {
+                text: s("You may not sell items to a gang shop."),
+            }],
+        ),
         // banks (#99)
         msg(
             "bank_deposit",

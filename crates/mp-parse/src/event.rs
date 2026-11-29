@@ -187,6 +187,16 @@ pub enum Event {
     },
     /// `You may not give that item away!`
     GiveForbidden,
+    /// `You sold <item> for <n> <coin>.` (#100): always paid in copper.
+    Sold {
+        item: String,
+        n: i64,
+    },
+    /// A `sell` refused (not bought here, not carried, a worn cursed item, a gang shop),
+    /// as worded.
+    SellRefused {
+        text: String,
+    },
     /// `You deposit 5 gold crowns.` (#99): what the bank took, as the game words it;
     /// `nothing` when it took none.
     Deposited {

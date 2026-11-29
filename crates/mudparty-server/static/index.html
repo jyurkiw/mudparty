@@ -1282,9 +1282,13 @@ function moneyPanel(p, mine) {
     onclick: () => order(b.name, { order: "shop" }) }, "Shop") : null;
   const held = b && b.sheet.held && b.sheet.held.length
     ? `Holding: ${b.sheet.held.map((h) => `${h.item} for ${h.owner}`).join(", ")}` : null;
+  // Selling (#100): what the banker carries to sell at the next shop that buys it.
+  const toSell = b && b.sheet.to_sell && b.sheet.to_sell.length
+    ? `To sell: ${b.sheet.to_sell.join(", ")}` : null;
   return el("div", { class: "money-panel" },
     el("div", {}, banker, " ", run, " ", shop),
     held ? el("div", { class: "note" }, held) : null,
+    toSell ? el("div", { class: "note" }, toSell) : null,
     el("div", { class: "note" }, keeps),
     banked ? el("div", {}, banked) : null,
     full,
