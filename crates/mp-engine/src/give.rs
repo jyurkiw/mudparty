@@ -104,6 +104,12 @@ impl Giver {
         self.room = room;
     }
 
+    /// The party's banker, another character, is in the room as far as the last room
+    /// display showed (#102: it picks up the coins there).
+    pub fn banker_here(&self) -> bool {
+        self.banker.is_some() && self.here
+    }
+
     /// The inventory as the game showed it.
     pub fn on_inventory(&mut self, coins: &Coins) {
         self.coins = Some(*coins);

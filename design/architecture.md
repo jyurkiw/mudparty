@@ -2533,9 +2533,11 @@ Selling loot by itself waits for a rule saying what to keep.
 
 ### 15.7 Not decided
 
-- **Picking up coins after a kill** (#102). Nothing does yet, and this design leaves it out.
-  Options: the banker if it's in the room, else whoever is; or the leader only. Until then
-  coins on the floor are picked up by hand.
+- **Picking up coins after a kill** (#102). *Settled and built:* each bot picks up the
+  coins it sees where it stands (`get <coin>` for each kind, as many as it can carry), when
+  all is calm, unless its party's banker is in the room, which picks them up instead. The
+  members' coins would go to the banker anyway (§15.4), and it keeps a party's room to one
+  `get`. `mp-engine` `pickup.rs`, fed the room's `You notice ... here.` line.
 - **Walking the party to town.** In 1.1 the leader does it. The 1.2 director (#59) could
   send the party to a bank or a shop by itself, when the banker is full or wants are
   waiting.

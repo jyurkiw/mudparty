@@ -67,6 +67,8 @@ The party's box on the Characters page shows its **money panel**:
 
 A named banker who isn't a member is a problem, shown on the party and by `check`.
 
+**Picking up coins.** A bot picks up the coins it sees on the floor where it stands, a `get silver` for each kind (the game gives it as many as it can carry), once all is calm. When its party's banker is in the room, it leaves them to the banker. A bot in no party picks up its own.
+
 **Giving to the banker.** Each other member gives its coins above `keep` to the banker by itself, whenever they share a room and all is calm: no fight, no rest (a give ends one), and no walk or routine errand under way. It gives the highest coin first, `give 3 gold to Ermias`, at most 32,767 of a coin at a time (the game's limit). A member holding coins that hasn't seen the banker presses Enter now and then to see who's in the room. Each give shows on the member's card (`gave Ermias 40 silver`), and the inventory is read again after it.
 
 The game gives only what the banker can carry (three coins weigh 1). When it takes nothing, the banker is full: the members stop and hold the rest, and the money panel says so, until a bank run gives it room. A banker that refuses coins (`Ermias refuses your offer.`) stops the giving until the party file changes or the banker logs on again. A banker that isn't running is given nothing.

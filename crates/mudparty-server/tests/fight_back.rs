@@ -19,13 +19,23 @@ async fn until(
     want: impl Fn(&Report) -> bool,
 ) -> Report {
     let deadline = Instant::now() + WAIT * 3;
+    // What came on the way, for the failure: the last few dozen reports.
+    let mut seen: std::collections::VecDeque<String> = Default::default();
     loop {
-        assert!(Instant::now() < deadline, "never saw {what}");
+        assert!(
+            Instant::now() < deadline,
+            "never saw {what}; the last reports:\n{}",
+            seen.iter().cloned().collect::<Vec<_>>().join("\n")
+        );
         while let Ok(Ok(ev)) = timeout(Duration::from_millis(100), rx.recv()).await {
-            if let BotEvent::Session { report, .. } = ev
-                && want(&report)
-            {
-                return report;
+            if let BotEvent::Session { report, .. } = ev {
+                if want(&report) {
+                    return report;
+                }
+                if seen.len() == 60 {
+                    seen.pop_front();
+                }
+                seen.push_back(format!("{report:?}"));
             }
         }
         sm.tick(2).await;
@@ -173,15 +183,18 @@ combat:
         *r == Report::State(SessionState::InGame)
     })
     .await;
-    // Hurt already: 30 of 100, below the line, and nothing to undo it (#129).
+    // Hurt already: 300 of 1,000, below the line, and nothing to undo it (#129). Room to
+    // flee in: a kobold thief stabs for up to 8 several times a round, and on the test's
+    // clock a few rounds can pass before a prompt, so 30 of 100 could go below 0 first,
+    // and a mortally wounded character can't move.
     sm.without_hit_spells().await;
     sm.on_world(|w| {
         for id in w.session_ids() {
             if let Some(p) = w.session_mut(id).and_then(|s| s.character.as_mut())
                 && p.firstname == "Ermias"
             {
-                p.maxhp = 100;
-                p.hp = 30;
+                p.maxhp = 1_000;
+                p.hp = 300;
             }
         }
     })

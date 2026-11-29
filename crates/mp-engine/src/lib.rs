@@ -10,6 +10,7 @@ mod history;
 mod login;
 mod pacing;
 mod party;
+mod pickup;
 mod remote;
 mod rest;
 mod routine;
@@ -28,6 +29,7 @@ pub use history::{HistLine, HistoryFilter};
 pub use login::{Login, LoginAction, LoginFailure, LoginSettings, ScriptStep};
 pub use pacing::{Action, Pacer, PacingSettings};
 pub use party::{PartyJoin, PartySettings, PartyState};
+pub use pickup::Pickup;
 pub use remote::{
     AutoSwitch, BotView, Effect, ExpKnown, Query, Remote, RemoteSettings, RoomBook, RoomInfo,
     exp_reply, status_reply, where_reply,
