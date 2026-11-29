@@ -176,6 +176,34 @@ fn cases() -> Vec<Case> {
         ),
         msg("exp_capped", Msg::ExpCapped, vec![E::ExpCapped]),
         // giving coins (#98, design §15.4)
+        // banks (#99)
+        msg(
+            "bank_deposit",
+            Msg::BankDeposit {
+                coins: s(" 5 gold crowns, 3 silver nobles"),
+            },
+            vec![E::Deposited {
+                coins: s("5 gold crowns, 3 silver nobles"),
+            }],
+        ),
+        msg(
+            "bank_deposit_refused",
+            Msg::BankDepositRefused,
+            vec![E::DepositRefused],
+        ),
+        msg("bank_not_deposit", Msg::BankNotDeposit, vec![E::NotInBank]),
+        msg(
+            "bank_balance",
+            Msg::BankBalance {
+                bank: s("Bank of Godfrey"),
+                num: 8,
+                copper: 120_523,
+                copper_name: s("copper farthings"),
+                gold: s("1,205.23"),
+                gold_name: s("gold crowns"),
+            },
+            vec![E::BankBalance { copper: 120_523 }],
+        ),
         msg(
             "gave_coins",
             Msg::GaveCoins {

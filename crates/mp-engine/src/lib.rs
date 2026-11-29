@@ -1,6 +1,7 @@
 //! mudparty's automation (design §6): the login state machine, the combat
 //! engine and the session runner.
 
+mod bank;
 mod capture;
 mod combat;
 mod give;
@@ -16,6 +17,7 @@ mod sheet;
 mod shop;
 mod walk;
 
+pub use bank::{BankRun, BankSettings};
 pub use capture::{Captured, Capturer};
 pub use combat::{AllyHp, Combat, CombatSettings, SpellFacts};
 pub use give::{GiveSettings, Giver};

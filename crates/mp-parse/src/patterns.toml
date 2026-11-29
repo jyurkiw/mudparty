@@ -140,6 +140,27 @@ keys = ["refuses_offer", "refuses_offer_plain"]
 re = '^(?P<who>\S+) refuses your offer\.$'
 
 [[pattern]]
+event = "Deposited"
+keys = ["bank_deposit"]
+re = '^You deposit (?P<coins>.+)\.$'
+
+[[pattern]]
+event = "DepositRefused"
+keys = ["bank_deposit_refused"]
+re = '^The bank cannot accept your deposit at this time\.$'
+
+[[pattern]]
+event = "NotInBank"
+keys = ["bank_not_deposit"]
+re = '^You cannot DEPOSIT if you are not in a bank!$'
+
+[[pattern]]
+event = "BankBalance"
+keys = ["bank_balance"]
+re = '^On deposit: (?P<copper>\d+) '
+numbers = ["copper"]
+
+[[pattern]]
 event = "GiveToWhat"
 keys = ["give_to_what"]
 re = '^Why would you want to give to that\?$'

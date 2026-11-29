@@ -1269,9 +1269,16 @@ function moneyPanel(p, mine) {
   const full = b && b.sheet.coins_room != null && b.sheet.coins_room <= 0
     ? el("div", { class: "bad" }, `${b.name} is full: the members hold their coins until a bank run`)
     : null;
+  // The bank (#99): what the banker's last bankbook showed, and a run on the button.
+  const banked = b && b.sheet.banked != null ? `On deposit: ${money(b.sheet.banked)}` : null;
+  const run = b ? el("button", {
+    disabled: !b.running,
+    title: "In a bank: deposit everything, round after round as the members give",
+    onclick: () => order(b.name, { order: "bank_run" }) }, "Bank run") : null;
   return el("div", { class: "money-panel" },
-    el("div", {}, banker),
+    el("div", {}, banker, " ", run),
     el("div", { class: "note" }, keeps),
+    banked ? el("div", {}, banked) : null,
     full,
     rows.length ? el("table", { class: "items" },
       el("tr", { class: "note" }, el("td", {}, "member"), el("td", {}, "coins"), el("td", {}, "weight"),

@@ -2543,7 +2543,14 @@ Selling loot by itself waits for a rule saying what to keep.
    after each sheet, each coming and going, and each parties read). A banker that takes
    0 is full until the server reports room again. The page's *give money* order is
    `Order::GiveMoney`.
-4. Bank runs (#99).
+4. Bank runs (#99). *As built:* `mp-engine` `bank.rs` (`BankRun`): deposit all above
+   `banker_keeps`, then wait until 5s pass with no coins coming in (the members give
+   once the banker's sheet shows room), and again, until a round brings nothing; then
+   `bankbook`, reported as `Report::Banked` for the panel. The server starts it with
+   `Command::BankRun` when the banker comes into a bank room (from the compiled room
+   files) with money to put in, or on `Order::BankRun` (the panel's button) or `@bank`
+   (`Report::BankAsked`). Not yet: a banker played in MudPlay, and withdrawing for the
+   members' wants, which waits for shopping (#100).
 5. Shopping by the banker, and selling (#100).
 6. The sheet's item actions (#101).
 

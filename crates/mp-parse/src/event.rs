@@ -159,6 +159,20 @@ pub enum Event {
     },
     /// `Why would you want to give to that?`: no such player here.
     GiveToWhat,
+    /// `You deposit 5 gold crowns.` (#99): what the bank took, as the game words it;
+    /// `nothing` when it took none.
+    Deposited {
+        coins: String,
+    },
+    /// `The bank cannot accept your deposit at this time.`: the balance would pass the
+    /// bank's limit; the coins stay in the purse.
+    DepositRefused,
+    /// `You cannot DEPOSIT if you are not in a bank!`
+    NotInBank,
+    /// The second line of `bankbook` in a bank: `On deposit: <copper> ...`.
+    BankBalance {
+        copper: i64,
+    },
     /// The room's `Also here:` list, players and monsters.
     AlsoHere {
         names: Vec<String>,

@@ -100,6 +100,8 @@ pub struct CardSheet {
     pub coins_value: Option<u64>,
     /// Experience, for the XP bar: from `exp`, kept up by the kills since.
     pub exp: Option<CardExp>,
+    /// What its last bankbook showed on deposit, in copper (#99).
+    pub banked: Option<u64>,
 }
 
 /// Experience, as the XP bar shows it.
@@ -356,6 +358,9 @@ impl Card {
                 self.fill_max();
             }
             Report::Note(note) => self.event(note.clone()),
+            Report::Banked(c) => self.sheet.banked = Some(*c),
+            // The server acts on it; nothing on the card.
+            Report::BankAsked => {}
             Report::ConfigWaiting { rev } => {
                 self.event(format!(
                     "config {} waits for a safe point",
