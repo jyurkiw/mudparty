@@ -32,4 +32,3 @@ A bot running a [routine](Routines) doesn't rest where it stands: the routine's 
 ## Not built yet
 
 - Leaving a room whose spell does damage before resting.
-- Fleeing a fight at low HP ([#16](https://github.com/jyurkiw/mudparty/issues/16)).

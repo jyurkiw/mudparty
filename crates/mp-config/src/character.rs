@@ -320,6 +320,10 @@ pub struct Combat {
     /// its level.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub by_level: Vec<LevelBlock>,
+    /// Below this HP while under attack, step out of the room (#16): the way the bot came,
+    /// or an obvious exit. No new fight starts while HP is below it. None by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flee_below: Option<Amount>,
 }
 
 /// The spells for a range of levels (#125).

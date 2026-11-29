@@ -93,6 +93,8 @@ pub struct CombatSettings {
     pub spell_facts: HashMap<String, SpellFacts>,
     /// The routine the bot runs, for the rules that name one.
     pub routine: Option<String>,
+    /// Below this HP while under attack, the bot steps out of the room (#16).
+    pub flee_below: Option<Amount>,
 }
 
 /// A spell as the game data has it (#125).
@@ -184,6 +186,8 @@ fn glob(pattern: &str, name: &str) -> bool {
 /// One bot's fighting.
 #[derive(Debug)]
 pub struct Combat {
+    /// HP below `flee_below`: nothing new starts (#16).
+    fleeing: bool,
     set: CombatSettings,
     /// The monsters in the room, in the order the game lists them.
     roster: Vec<String>,
@@ -292,6 +296,7 @@ impl Combat {
             .collect();
         Self {
             set,
+            fleeing: false,
             roster: Vec::new(),
             target: None,
             current: None,
@@ -400,6 +405,21 @@ impl Combat {
     /// Decides now, from the last prompt's MP, as after a kill order.
     pub fn act(&mut self, now: Instant) -> Vec<String> {
         self.decide(now)
+    }
+
+    /// The bot is fleeing, HP below its `flee_below` (#16): nothing new starts, and the
+    /// target is let go, so it doesn't walk back into the fight.
+    pub fn set_fleeing(&mut self, fleeing: bool) {
+        if fleeing && !self.fleeing {
+            self.target = None;
+            self.current = None;
+        }
+        self.fleeing = fleeing;
+    }
+
+    /// Under attack: engaged, or a monster that attacked the bot is in the room (#16).
+    pub fn under_attack(&self) -> bool {
+        self.engaged || self.attackers.iter().any(|a| self.here(a).is_some())
     }
 
     /// `name` attacked the bot (for `fight_back`). Only a monster counts.
@@ -907,6 +927,9 @@ impl Combat {
     }
 
     fn decide(&mut self, now: Instant) -> Vec<String> {
+        if self.fleeing {
+            return Vec::new();
+        }
         // A room clear of monsters gives the room spells their casts back.
         if self.roster.is_empty() {
             self.casts.retain(|(_, m), _| !m.is_empty());

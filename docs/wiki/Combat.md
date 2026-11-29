@@ -173,6 +173,16 @@ melee: a
 
 The command for a plain attack when no tier fits, sent as `<command> <target>`: `a`, or `bs` for a backstab. **The default is `none`: a bot with no `melee` never attacks with its weapon.** Casters may leave it so; fighters must set it.
 
+## Fleeing
+
+```yaml
+flee_below: 25%      # points (40) or a share of max HP; none by default
+```
+
+Below this HP while under attack, the bot steps out of the room ([#16](https://github.com/jyurkiw/mudparty/issues/16)). silvermere has no flee command: walking out of a room breaks the bot's combat off, though a monster may follow. The bot goes back the way it came when it knows it, or else through the room's obvious exits in turn, trying the next if a step doesn't take it out after 3 seconds (a closed door, a guard). If a monster follows and attacks, it steps on again. While HP is below the line it starts no new fight, so a routine's `rest` rule can take it to rest once it's away. The card says `fleeing at HP 12: up`.
+
+Being "under attack" means fighting, or a monster that attacked the bot is in the room.
+
 ## Stealth opener
 
 ```yaml

@@ -44,6 +44,7 @@ fn settings() -> CombatSettings {
             s("giant rat"),
         ],
         keepers: Vec::new(),
+        flee_below: None,
         leader_target_stale: Duration::from_secs(6),
         round: Duration::from_secs(5),
         by_level: vec![],
