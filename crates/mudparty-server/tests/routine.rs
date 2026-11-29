@@ -172,6 +172,7 @@ async fn a_bot_camps_rests_up_the_stairs_and_comes_back() {
                 Order::Goto {
                     room: "1/2141".into(),
                     avoid: Vec::new(),
+                    run: false,
                 }
             )
             .is_ok()

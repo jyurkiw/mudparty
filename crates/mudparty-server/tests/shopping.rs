@@ -143,6 +143,7 @@ async fn the_banker_buys_each_member_s_gear_and_they_put_it_on() {
             Order::Goto {
                 room: "1/2142".into(),
                 avoid: Vec::new(),
+                run: false,
             },
         )
         .unwrap();

@@ -783,6 +783,118 @@ pub struct Local {
     /// any way of naming a room except another alias.
     #[serde(default)]
     pub aliases: BTreeMap<String, String>,
+    /// Rooms every walk keeps out of (#158): the page's routes and every routine's, beside
+    /// a routine's own `avoid`.
+    #[serde(default)]
+    pub avoid: Vec<String>,
+}
+
+/// The lines of a top-level YAML block `key:` in `lines`: the key's own line and the
+/// indented lines after it (comments and blanks inside it included), as a range.
+fn block(lines: &[String], key: &str) -> Option<(usize, usize)> {
+    let head = format!("{key}:");
+    let start = lines.iter().position(|l| {
+        l.starts_with(&head)
+            && l[head.len()..]
+                .trim_start()
+                .chars()
+                .next()
+                .is_none_or(|c| c == '#')
+    })?;
+    let mut end = start + 1;
+    // Indented lines belong to it; a blank line does only when an indented one follows.
+    let mut last = start;
+    while end < lines.len() {
+        let l = &lines[end];
+        if l.starts_with(' ') || l.starts_with('\t') {
+            last = end;
+        } else if !l.trim().is_empty() {
+            break;
+        }
+        end += 1;
+    }
+    Some((start, last + 1))
+}
+
+/// The local file's text, its lines, with a header for an empty one.
+fn local_lines(text: &str, area: &str) -> Vec<String> {
+    if text.trim().is_empty() {
+        return vec!["schema: 1".to_owned(), format!("area: {area}")];
+    }
+    text.lines().map(str::to_owned).collect()
+}
+
+fn joined(lines: &[String]) -> String {
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
+}
+
+/// A local file's text with `name` saved as an alias of `target` (#158): under `aliases:`,
+/// in place of a `name` already there, every other line kept as it was. `text` empty makes a
+/// new file for `area`.
+pub fn add_alias(text: &str, area: &str, name: &str, target: &str) -> Result<String, String> {
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(format!(
+            "{name:?} isn't a name: letters, digits, - and _ only"
+        ));
+    }
+    let mut lines = local_lines(text, area);
+    let entry = format!("  {name}: {target}");
+    match block(&lines, "aliases") {
+        Some((start, end)) => {
+            let mine = format!("{name}:");
+            match (start + 1..end).find(|&i| lines[i].trim_start().starts_with(&mine)) {
+                Some(i) => lines[i] = entry,
+                None => lines.insert(end, entry),
+            }
+        }
+        None => {
+            // `aliases: {}` written inline becomes a block.
+            lines.retain(|l| !l.starts_with("aliases:"));
+            lines.push("aliases:".to_owned());
+            lines.push(entry);
+        }
+    }
+    Ok(joined(&lines))
+}
+
+/// A local file's text with `target` added to `avoid:`, or taken off if it was there (#158);
+/// and whether it's avoided now.
+pub fn toggle_avoid(text: &str, area: &str, target: &str) -> Result<(String, bool), String> {
+    let mut lines = local_lines(text, area);
+    let entry = format!("  - {target}");
+    match block(&lines, "avoid") {
+        Some((start, end)) => {
+            let at = (start + 1..end).find(|&i| lines[i].trim() == entry.trim());
+            match at {
+                Some(i) => {
+                    lines.remove(i);
+                    // No rooms left: the key goes too, as an empty one wouldn't read.
+                    let left =
+                        (start + 1..end - 1).any(|i| lines[i].trim_start().starts_with("- "));
+                    if !left {
+                        lines.drain(start..end - 1);
+                    }
+                    Ok((joined(&lines), false))
+                }
+                None => {
+                    lines.insert(end, entry);
+                    Ok((joined(&lines), true))
+                }
+            }
+        }
+        None => {
+            lines.retain(|l| !l.starts_with("avoid:"));
+            lines.push("avoid:".to_owned());
+            lines.push(entry);
+            Ok((joined(&lines), true))
+        }
+    }
 }
 
 /// Why a name didn't give one room.
@@ -872,6 +984,8 @@ pub struct Places {
     rooms: Vec<Found>,
     /// (area, alias) → the room.
     aliases: BTreeMap<(String, String), (u32, u32)>,
+    /// The local files' `avoid` rooms (#158).
+    avoided: BTreeSet<(u32, u32)>,
 }
 
 fn parse_key(text: &str) -> Option<(u32, u32)> {
@@ -951,8 +1065,30 @@ impl Places {
                     .aliases
                     .insert((local.area.clone(), alias.clone()), key);
             }
+            for (i, target) in local.avoid.iter().enumerate() {
+                let key = places
+                    .resolve_plain(target, Some(&local.area))
+                    .map_err(|x| DataError {
+                        path: p.clone(),
+                        message: format!("avoid[{i}]: {x}"),
+                    })?;
+                places.avoided.insert(key);
+            }
         }
         Ok(places)
+    }
+
+    /// Every name the local files give a room (#158): `(area, name, key)`, sorted.
+    pub fn alias_list(&self) -> Vec<(String, String, (u32, u32))> {
+        self.aliases
+            .iter()
+            .map(|((area, name), key)| (area.clone(), name.clone(), *key))
+            .collect()
+    }
+
+    /// The rooms the local files say every walk keeps out of (#158).
+    pub fn avoided(&self) -> &BTreeSet<(u32, u32)> {
+        &self.avoided
     }
 
     /// The game's name for the room `key`, if a compiled file has it.

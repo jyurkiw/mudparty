@@ -166,3 +166,23 @@ test("every overlay has a legend line and is on by default", () => {
 test("the tooltip says who stands in a room", () => {
   assert.match(M.tooltip({ key: [1, 2142], name: "Armour Shop", exits: [], boss: "Betram" }), /stands here: Betram/);
 });
+
+// The right-click menu (#158).
+test("the room menu offers walking only with someone to walk", () => {
+  const cell = { key: [1, 2141], name: "Weapons Shop", exits: [] };
+  const ids = (ctx) => M.menuItems(cell, ctx).map((i) => i.id);
+  assert.deepEqual(ids({ follow: "Ermias", avoided: false }),
+    ["walk", "run", "destination", "center", "save", "avoid", "details"]);
+  assert.deepEqual(ids({ follow: null, avoided: false }), ["center", "save", "avoid", "details"]);
+  const avoid = M.menuItems(cell, { follow: "Ermias", avoided: true }).find((i) => i.id === "avoid");
+  assert.equal(avoid.label, "Stop avoiding this room");
+  assert.match(M.menuItems(cell, { follow: "Ermias" }).find((i) => i.id === "walk").label, /Ermias/);
+});
+
+test("recent destinations keep the last few, newest first, once each", () => {
+  let r = [];
+  for (const k of [[1, 1], [1, 2], [1, 1], [1, 3]]) r = M.remember(r, k, 3);
+  assert.deepEqual(r, [[1, 3], [1, 1], [1, 2]]);
+  r = M.remember(r, [1, 4], 3);
+  assert.deepEqual(r, [[1, 4], [1, 3], [1, 1]]);
+});

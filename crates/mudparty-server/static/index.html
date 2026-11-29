@@ -188,6 +188,13 @@
   #map-svg .exit.bent { stroke-dasharray: 2 3; }
   #map-svg .ud { fill: #c9c9c4; font: 10px sans-serif; text-anchor: middle; pointer-events: none; }
   #map-svg .name { fill: #9a9a94; font: 10px sans-serif; text-anchor: middle; pointer-events: none; }
+  #map-svg .preview { stroke: #f0f0ea; stroke-width: 2; stroke-dasharray: 5 4; fill: none; opacity: .8; }
+  #map-menu { position: absolute; z-index: 7; background: var(--card); border: 1px solid var(--line);
+              border-radius: 6px; padding: 4px 0; min-width: 210px; display: flex; flex-direction: column; }
+  #map-menu[hidden] { display: none; }
+  #map-menu button { border: 0; border-radius: 0; background: none; text-align: left; padding: 5px 12px; }
+  #map-menu button:hover { background: var(--chip); }
+  #map-menu .title { padding: 4px 12px; color: var(--dim); font-size: 12px; }
   #map-svg .route { stroke: #5fbf6e; stroke-width: 3; fill: none; opacity: .8; stroke-linejoin: round; }
   #map-svg .who circle { stroke: #101010; stroke-width: 1.5; }
   #map-svg .who text { fill: #101010; font: bold 10px sans-serif; text-anchor: middle; pointer-events: none; }
@@ -250,6 +257,8 @@
     <button id="map-center">Center on player</button>
     <span class="map-menu"><button id="map-overlays-btn">Overlays ▾</button><div id="map-overlays" hidden></div></span>
     <span class="map-menu"><button id="map-legend-btn">Legend</button><div id="map-legend" hidden></div></span>
+    <span id="map-dest" class="note"></span>
+    <span class="map-menu"><select id="map-goto" title="Saved places and recent destinations"></select></span>
     <span class="map-find"><input id="map-search" placeholder="Find a room: name or 1/2150" autocomplete="off">
       <div id="map-found" hidden></div></span>
     <span id="map-note" class="note"></span>
@@ -257,6 +266,7 @@
   <div class="map-area">
     <svg id="map-svg" xmlns="http://www.w3.org/2000/svg"></svg>
     <aside id="map-details" hidden></aside>
+    <div id="map-menu" hidden></div>
   </div>
 </main>
 <dialog id="sheet"></dialog>
@@ -1684,8 +1694,16 @@ function drawMap(msg) {
         svg("text", { x: x + off, y: y - off + 3.5 }, m.name[0])));
     }
   });
-  mapSvg.replaceChildren(svg("g", {}, ...lines), svg("g", {}, ...rooms), svg("g", {}, ...routes),
-                         svg("g", {}, ...markers));
+  // The destination's preview (#158), as the walk would go.
+  const preview = [];
+  if (mapState.preview && mapState.preview.length) {
+    const pts = [hereCell, ...mapState.preview.map((k) => by.get(MapLogic.keyText(k)))]
+      .filter((c) => c && c.level === mapState.level).map((c) => P(c.x, c.y).join(","));
+    if (pts.length > 1) preview.push(svg("polyline", { points: pts.join(" "), class: "preview" }));
+  }
+  drawDest(followed);
+  mapSvg.replaceChildren(svg("g", {}, ...lines), svg("g", {}, ...rooms), svg("g", {}, ...preview),
+                         svg("g", {}, ...routes), svg("g", {}, ...markers));
 }
 
 // The Overlays menu and the Legend (#70).
@@ -1731,6 +1749,8 @@ for (const [id, step] of [["map-up", 1], ["map-down", -1]]) {
   });
 }
 mapSvg.addEventListener("pointerdown", (e) => {
+  // The left button pans and clicks; the right opens the room menu.
+  if (e.button !== 0) return;
   mapState.drag = { x: e.clientX, y: e.clientY };
   mapState.press = { x: e.clientX, y: e.clientY, key: e.target.getAttribute && e.target.getAttribute("data-key") };
   mapSvg.setPointerCapture(e.pointerId);
@@ -1799,6 +1819,123 @@ document.getElementById("map-search").addEventListener("input", (e) => {
 });
 document.getElementById("map-search").addEventListener("keydown", (e) => {
   if (e.key === "Escape") document.getElementById("map-found").hidden = true;
+});
+
+// ---- Map actions (#158): the right-click menu, a destination, saved places ----------------
+const RECENT = 8;
+let recent = [];
+try { recent = JSON.parse(localStorage.getItem("mapRecent") || "[]"); } catch (e) { recent = []; }
+let savedPlaces = [];
+
+function mapResult(text, ok) {
+  const note = document.getElementById("result");
+  note.textContent = text;
+  note.className = ok ? "" : "bad";
+}
+
+function walkTo(key, run) {
+  const who = mapState.follow;
+  if (!who) return;
+  recent = MapLogic.remember(recent, key, RECENT);
+  localStorage.setItem("mapRecent", JSON.stringify(recent));
+  order(who, { order: "goto", room: MapLogic.keyText(key), run });
+  drawGoto();
+}
+
+function setDest(key) {
+  mapState.dest = key;
+  mapState.preview = null;
+  const followed = lastMsg && mapPeople(lastMsg).find((m) => m.name === mapState.follow);
+  if (followed) {
+    const from = `${followed.room.map}/${followed.room.room}`;
+    fetch(`/route?from=${from}&to=${MapLogic.keyText(key)}`).then((r) => r.json()).then((j) => {
+      mapState.preview = j.rooms || null;
+      mapState.previewError = j.error || null;
+      if (lastMsg) drawMap(lastMsg);
+    });
+  }
+  if (lastMsg) drawMap(lastMsg);
+}
+
+function drawDest(followed) {
+  const box = document.getElementById("map-dest");
+  if (!mapState.dest) { box.replaceChildren(); return; }
+  const c = mapState.layout && MapLogic.byKey(mapState.layout).get(MapLogic.keyText(mapState.dest));
+  const name = c && c.name ? c.name : MapLogic.keyText(mapState.dest);
+  const n = mapState.preview ? mapState.preview.length : null;
+  const steps = n == null ? "" : ` · ${n} ${n === 1 ? "step" : "steps"}`;
+  box.replaceChildren(
+    `To ${name}${steps}${mapState.previewError ? ` · ${mapState.previewError}` : ""} `,
+    el("button", { disabled: !followed, onclick: () => walkTo(mapState.dest, false) }, "Go"), " ",
+    el("button", { disabled: !followed, onclick: () => walkTo(mapState.dest, true) }, "Run"), " ",
+    el("button", { title: "Clear the destination",
+      onclick: () => { mapState.dest = null; mapState.preview = null; mapState.previewError = null; if (lastMsg) drawMap(lastMsg); } }, "✕"));
+}
+
+// The Go to… list: saved places, then recent destinations.
+function drawGoto() {
+  const pick = document.getElementById("map-goto");
+  const opt = (value, label) => el("option", { value }, label);
+  pick.replaceChildren(opt("", "Go to…"),
+    ...(savedPlaces.length ? [el("optgroup", { label: "Saved places" },
+      ...savedPlaces.map((p) => opt(MapLogic.keyText(p.key), `${p.name} (${p.area})`)))] : []),
+    ...(recent.length ? [el("optgroup", { label: "Recent" },
+      ...recent.map((k) => opt(MapLogic.keyText(k), MapLogic.keyText(k))))] : []));
+}
+
+function loadPlaces() {
+  fetch("/places").then((r) => r.json()).then((list) => { savedPlaces = list; drawGoto(); }).catch(() => {});
+}
+loadPlaces();
+document.getElementById("map-goto").addEventListener("change", (e) => {
+  if (!e.target.value) return;
+  const key = e.target.value.split("/").map(Number);
+  e.target.value = "";
+  setDest(key);
+});
+
+function closeMenu() { document.getElementById("map-menu").hidden = true; }
+document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest("#map-menu")) closeMenu(); });
+
+mapSvg.addEventListener("contextmenu", (e) => {
+  const k = e.target.getAttribute && e.target.getAttribute("data-key");
+  if (!k) return;
+  e.preventDefault();
+  const key = k.split("/").map(Number);
+  const cell = mapState.layout && MapLogic.byKey(mapState.layout).get(k);
+  const avoided = (mapState.overlays && (mapState.overlays.avoided || []).some((a) => MapLogic.keyText(a) === k))
+    || false;
+  const menu = document.getElementById("map-menu");
+  const act = {
+    walk: () => walkTo(key, false),
+    run: () => walkTo(key, true),
+    destination: () => setDest(key),
+    center: () => { mapState.browsing = true; mapState.centerKey = key; if (lastMsg) drawMap(lastMsg); },
+    save: () => {
+      const name = prompt(`A name for ${cell && cell.name ? cell.name : k}, for walks and routines:`);
+      if (!name) return;
+      fetch("/place", { method: "POST", headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ action: "save", key: k, name: name.trim() }) })
+        .then((r) => r.json()).then((j) => { mapResult(j.message, j.ok); if (j.ok) loadPlaces(); });
+    },
+    avoid: () => {
+      fetch("/place", { method: "POST", headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ action: "avoid", key: k }) })
+        .then((r) => r.json()).then((j) => {
+          mapResult(j.ok ? `${cell && cell.name ? cell.name : k}: ${j.message}` : j.message, j.ok);
+          mapState.overlaysAt = 0;
+          if (lastMsg) drawMap(lastMsg);
+        });
+    },
+    details: () => openDetails(key),
+  };
+  menu.replaceChildren(el("div", { class: "title" }, cell && cell.name ? cell.name : k),
+    ...MapLogic.menuItems(cell || { key }, { follow: mapState.follow, avoided }).map((i) =>
+      el("button", { onclick: () => { closeMenu(); act[i.id](); } }, i.label)));
+  const area = mapSvg.parentElement.getBoundingClientRect();
+  menu.style.left = `${e.clientX - area.left}px`;
+  menu.style.top = `${e.clientY - area.top}px`;
+  menu.hidden = false;
 });
 
 function findRoom(key) {

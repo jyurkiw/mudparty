@@ -165,11 +165,14 @@ pub enum Order {
     /// Join this leader's party.
     Join { leader: String },
     /// Walk to a room: a key (`1/2141`), or a place from the compiled room files (#63),
-    /// keeping out of the rooms in `avoid` (#64).
+    /// keeping out of the rooms in `avoid` (#64); `run`: with combat off for the walk, put
+    /// back after (#158).
     Goto {
         room: String,
         #[serde(default)]
         avoid: Vec<String>,
+        #[serde(default)]
+        run: bool,
     },
     /// Pause movement and automation, the routine with them, as a `@stop`.
     Pause,
@@ -254,7 +257,9 @@ pub struct Server {
     /// `gamedata/gamedata.sqlite`, when there is one.
     gamedata: Arc<Mutex<Option<GameData>>>,
     /// The compiled room files in `places/` (#63), for naming rooms; none read is empty.
-    places: Places,
+    /// The compiled room files and the local ones, read again after the map writes one
+    /// (#158).
+    places: std::sync::RwLock<Arc<Places>>,
     runs: AtomicU64,
     /// Each running character's HP, off its last prompt: passed to the others for their
     /// heals (#126).
@@ -323,6 +328,7 @@ impl Server {
         } else {
             Places::default()
         };
+        let places = std::sync::RwLock::new(Arc::new(places));
         let (events, _) = broadcast::channel(1024);
         let server = Arc::new(Self {
             root: root.to_owned(),
@@ -756,10 +762,11 @@ impl Server {
                 return Err("an empty command".into());
             }
             Order::Capture { id, line } => Command::Capture { id, line },
-            Order::Goto { room, avoid } => Command::Goto {
-                to: place(&self.places, &Place::Named(room), None)?,
+            Order::Goto { room, avoid, run } => Command::Goto {
+                run,
+                to: place(&self.places(), &Place::Named(room), None)?,
                 rules: route_rules(
-                    &self.places,
+                    &self.places(),
                     None,
                     &avoid.into_iter().map(Place::Named).collect::<Vec<_>>(),
                     &[],
@@ -780,6 +787,113 @@ impl Server {
         Ok("sent".into())
     }
 
+    /// The room files as last read.
+    fn places(&self) -> Arc<Places> {
+        Arc::clone(&self.places.read().expect("places lock"))
+    }
+
+    /// Changes the local places file of `key`'s area with `change` (#158), reads the room
+    /// files again, and keeps the change only if they still read; returns what `change` said.
+    fn edit_local<T>(
+        &self,
+        key: (u32, u32),
+        change: impl FnOnce(&str, &str, &str) -> Result<(String, T), String>,
+    ) -> Result<T, String> {
+        let places = self.places();
+        let facts = places.facts(key).ok_or_else(|| {
+            format!(
+                "{}/{} isn't in a compiled area: run places compile",
+                key.0, key.1
+            )
+        })?;
+        let dir = self.root.join("places");
+        let path = dir.join(format!("{}.local.yaml", facts.area));
+        let before = std::fs::read_to_string(&path).unwrap_or_default();
+        let (after, said) = change(&before, &facts.area, &facts.slug)?;
+        std::fs::write(&path, &after).map_err(|e| format!("{}: {e}", path.display()))?;
+        match Places::load(&dir) {
+            Ok(fresh) => {
+                *self.places.write().expect("places lock") = Arc::new(fresh);
+                self.maps.lock().expect("maps lock").clear();
+                Ok(said)
+            }
+            Err(e) => {
+                // Put the file back as it was: the change didn't read.
+                let _ = std::fs::write(&path, &before);
+                Err(e.to_string())
+            }
+        }
+    }
+
+    /// The rooms a walk from `from` to `to` would go through, the destination last, keeping
+    /// out of the local files' avoided rooms (#158): the map's preview. An error says what
+    /// stands in the way.
+    pub fn route_preview(
+        &self,
+        from: (u32, u32),
+        to: (u32, u32),
+    ) -> Result<Vec<(u32, u32)>, String> {
+        let places = self.places();
+        let rules = mp_data::RouteRules {
+            avoid_rooms: places
+                .avoided()
+                .iter()
+                .map(|k| (i64::from(k.0), i64::from(k.1)))
+                .collect(),
+            ..Default::default()
+        };
+        let gd = self.gamedata.lock().expect("gamedata lock");
+        let gd = gd.as_ref().ok_or("no game data to plan a walk on")?;
+        let steps = gd
+            .route_with(
+                (from.0.into(), from.1.into()),
+                (to.0.into(), to.1.into()),
+                &rules,
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(steps
+            .into_iter()
+            .filter_map(|s| {
+                Some((
+                    u32::try_from(s.to_map).ok()?,
+                    u32::try_from(s.to_room).ok()?,
+                ))
+            })
+            .collect())
+    }
+
+    /// The local files' named places (#158): `(area, name, key)`.
+    pub fn saved_places(&self) -> Vec<(String, String, (u32, u32))> {
+        self.places().alias_list()
+    }
+
+    /// *Save as Go To* (#158): the room `key` named `name` in its area's local places file,
+    /// for walks and routines to use.
+    pub fn save_place(&self, name: &str, key: (u32, u32)) -> Result<String, String> {
+        let said = self.edit_local(key, |text, area, slug| {
+            let out = mp_data::places::add_alias(text, area, name, slug)?;
+            Ok((out, format!("{name} is {area}:{slug}")))
+        })?;
+        self.record(
+            "place_saved",
+            json!({"name": name, "room": format!("{}/{}", key.0, key.1)}),
+        );
+        Ok(said)
+    }
+
+    /// *Avoid this room* (#158): `key` added to its area's local `avoid:`, or taken off;
+    /// whether it's avoided now. Every walk keeps out of it.
+    pub fn toggle_avoid(&self, key: (u32, u32)) -> Result<bool, String> {
+        let on = self.edit_local(key, |text, area, slug| {
+            mp_data::places::toggle_avoid(text, area, slug)
+        })?;
+        self.record(
+            "room_avoided",
+            json!({"room": format!("{}/{}", key.0, key.1), "avoided": on}),
+        );
+        Ok(on)
+    }
+
     /// The map around `from` (#69, design §18.2), `radius` steps out (at most
     /// [`map::MOST`]); none without game data.
     pub fn map(&self, from: (u32, u32), radius: u32) -> Option<Arc<map::MapView>> {
@@ -789,7 +903,7 @@ impl Server {
         }
         let view = {
             let gd = self.gamedata.lock().expect("gamedata lock");
-            Arc::new(map::build(gd.as_ref()?, &self.places, from, radius))
+            Arc::new(map::build(gd.as_ref()?, &self.places(), from, radius))
         };
         self.maps
             .lock()
@@ -803,7 +917,7 @@ impl Server {
     pub fn find_rooms(&self, text: &str, limit: usize) -> Vec<map::RoomHit> {
         let gd = self.gamedata.lock().expect("gamedata lock");
         gd.as_ref()
-            .map(|gd| map::find(gd, &self.places, text, limit))
+            .map(|gd| map::find(gd, &self.places(), text, limit))
             .unwrap_or_default()
     }
 
@@ -860,7 +974,7 @@ impl Server {
             .flat_map(|h| h.lair_clears())
             .map(|(key, cleared)| {
                 let respawn = respawns.get(&key).copied().or_else(|| {
-                    self.places
+                    self.places()
                         .lair_respawn(key)
                         .and_then(|t| mp_config::parse_duration(t).ok())
                 });
@@ -876,13 +990,17 @@ impl Server {
                 }
             })
             .collect();
-        map::Overlays { lairs, characters }
+        map::Overlays {
+            lairs,
+            characters,
+            avoided: self.places().avoided().iter().copied().collect(),
+        }
     }
 
     /// What the room details panel shows of a room (#157).
     pub fn room_details(&self, key: (u32, u32)) -> Option<map::RoomDetails> {
         let gd = self.gamedata.lock().expect("gamedata lock");
-        map::details(gd.as_ref()?, &self.places, key)
+        map::details(gd.as_ref()?, &self.places(), key)
     }
 
     /// Everything bots do, from now on.
@@ -1325,7 +1443,7 @@ impl Server {
                     .get(&who)
                     .is_some_and(|c| c.driver == Some("unattended"));
                 let rooms = GameRooms(Arc::clone(&me.gamedata));
-                let places = &me.places;
+                let places = me.places();
                 if let Report::History(lines) = &report {
                     // The text history isn't the card's: no redraw for it.
                     me.add_text(&who, lines.iter().map(|l| (l.kind, l.text.clone())));
@@ -1561,7 +1679,8 @@ impl Server {
         else {
             return Vec::new();
         };
-        let sells = self.places.sells(key);
+        let places = self.places();
+        let sells = places.sells(key);
         if sells.is_empty() {
             return Vec::new();
         }
@@ -1629,7 +1748,7 @@ impl Server {
         if let Some(b) = banker
             && self
                 .room_of(&b)
-                .is_some_and(|k| !self.places.sells(k).is_empty())
+                .is_some_and(|k| !self.places().sells(k).is_empty())
         {
             self.shop_by_itself(&b, "a member's sheet");
         }
@@ -1781,7 +1900,8 @@ impl Server {
         let Some(key) = self.room_of(banker) else {
             return;
         };
-        let sells = self.places.sells(key);
+        let places = self.places();
+        let sells = places.sells(key);
         let items: Vec<String> = self
             .to_sell
             .lock()
@@ -2190,6 +2310,8 @@ pub(crate) fn route_rules(
     prefer_not: &BTreeMap<String, u32>,
 ) -> Result<RouteRules, String> {
     let mut rules = RouteRules::default();
+    // The local files' avoided rooms, for every walk (#158).
+    rules.avoid_rooms.extend(places.avoided().iter().copied());
     for r in rooms {
         rules.avoid_rooms.insert(place(places, r, area)?);
     }
@@ -2291,10 +2413,10 @@ impl Server {
             load_routine(&self.root.join("routines"), &c.name, rr).map_err(|e| e.to_string())?;
         let area = r.places.as_deref();
         let at = |field: String, p: &Place| {
-            place(&self.places, p, area).map_err(|e| format!("routine {}: {field}: {e}", r.name))
+            place(&self.places(), p, area).map_err(|e| format!("routine {}: {field}: {e}", r.name))
         };
         let route = route_rules(
-            &self.places,
+            &self.places(),
             area,
             &r.avoid.rooms,
             &r.avoid.areas,
@@ -2313,7 +2435,7 @@ impl Server {
                     until: rest.until.unwrap_or(c.rest.stop_when_all),
                 },
                 RuleSpec::Circuit(circuit) => RuleSettings::Circuit(CircuitSettings {
-                    lairs: circuit_lairs(&self.places, area, circuit, &route.avoid_rooms)
+                    lairs: circuit_lairs(&self.places(), area, circuit, &route.avoid_rooms)
                         .map_err(|(f, e)| format!("routine {}: do[{i}].{f}: {e}", r.name))?,
                     when: circuit.when,
                     wait: circuit.wait,
@@ -2330,10 +2452,10 @@ impl Server {
                     for (j, gear) in c.gear.iter().enumerate() {
                         let shops = match &gear.at {
                             Some(shop) => vec![
-                                place(&self.places, shop, area)
+                                place(&self.places(), shop, area)
                                     .map_err(|e| format!("{}: gear[{j}].at: {e}", c.name))?,
                             ],
-                            None => self.places.shops_selling(&gear.item, area),
+                            None => self.places().shops_selling(&gear.item, area),
                         };
                         items.push(GearSettings {
                             item: gear.item.clone(),
@@ -2351,7 +2473,7 @@ impl Server {
                 RuleSpec::Train(t) => RuleSettings::Train {
                     trainers: match &t.at {
                         Some(p) => vec![at(field, p)?],
-                        None => self.places.trainers(c.class.as_deref(), area),
+                        None => self.places().trainers(c.class.as_deref(), area),
                     },
                     up_to: t.up_to,
                     when: t.when,

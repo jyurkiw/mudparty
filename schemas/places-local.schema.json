@@ -14,6 +14,14 @@
     "area": {
       "type": "string"
     },
+    "avoid": {
+      "default": [],
+      "description": "Rooms every walk keeps out of (#158): the page's routes and every routine's, beside\na routine's own `avoid`.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "schema": {
       "format": "uint32",
       "minimum": 0,

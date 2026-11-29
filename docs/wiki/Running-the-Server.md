@@ -157,8 +157,15 @@ For a character you play in MudPlay, help, looks and actions are typed into your
 - Drag to pan, and use the mouse wheel to zoom about the pointer. Zoomed in far enough, the rooms are named.
 - **Clicking a room** opens its details beside the map: its key and area, each exit with the room it leads to and its kind, its shop and what it sells (or the class it trains), its lair's monsters and respawn, and its room spell.
 - **Find a room** searches every room in the game by name, or takes a key (`1/2150`). Choosing a match shows that room's level, centres the map on it and opens its details. **Center on player** goes back to following.
+- **Right-click a room** for its menu:
+  - **Walk *name* here**: the followed character walks there. **Run *name* here** does the same with combat off for the walk, turned back on when it arrives.
+  - **Set as destination**: the bar shows the destination and how many steps it is, and the map draws the way as a dashed line. **Go** walks it, **Run** runs it, and **✕** clears it.
+  - **Center on this room**, and **Details**.
+  - **Save as Go To…**: asks for a name, then adds it to the area's local places file (`places/<area>.local.yaml`) as an alias, for walks and routines.
+  - **Avoid this room** (or **Stop avoiding this room**): adds it to the local file's `avoid:` list, which every walk keeps out of. The room is crossed out.
+- **Go to…** lists the saved places and your recent destinations. Choosing one sets it as the destination.
 
-The page asks for `GET /map?from=1/2150&radius=12` (the rooms laid out on a grid), `GET /rooms?q=cavern` (a search) and `GET /room?key=1/2156` (one room's details) and `GET /overlays` (lair clocks and each running bot's circuit, camp, rest and avoided rooms), all as JSON, which other tools can use too.
+The page asks for `GET /map?from=1/2150&radius=12` (the rooms laid out on a grid), `GET /rooms?q=cavern` (a search) and `GET /room?key=1/2156` (one room's details) `GET /overlays` (lair clocks, each running bot's circuit, camp, rest and avoided rooms, and the local files' avoided rooms), `GET /route?from=&to=` (a walk's rooms) and `GET /places` (the saved names), all as JSON, and takes `POST /place` to save or avoid a room, which other tools can use too.
 
 ### History
 

@@ -293,7 +293,7 @@ impl Server {
             out.monsters = gd.monster_names().map_err(|e| e.to_string())?;
         }
         out.items = self
-            .places
+            .places()
             .items_sold()
             .into_iter()
             .map(|(item, shops)| ItemChoice {

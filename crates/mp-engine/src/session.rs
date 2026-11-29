@@ -273,8 +273,12 @@ pub enum Command {
     /// user has no half-typed line and the last line's prompt has come back.
     Inject(String),
     /// Walk to this room, `(map, room)`, by the game data's exits (#52), keeping to
-    /// `rules` (#64).
-    Goto { to: (u32, u32), rules: RouteRules },
+    /// `rules` (#64); `run`: with combat off for the walk, put back after (#158).
+    Goto {
+        to: (u32, u32),
+        rules: RouteRules,
+        run: bool,
+    },
     /// Read the sheets again (#10): `st` and `i`, once the bot isn't fighting or resting.
     RefreshSheet,
     /// Send `line` and hand back its output as `Report::Captured`, under the page's `id`:
@@ -1452,6 +1456,8 @@ impl Runner {
         });
         let mut held_told: Vec<Purchase> = Vec::new();
         let mut put_on: VecDeque<Equipper> = VecDeque::new();
+        // During a run (#158): what combat was before it, to put back when the walk ends.
+        let mut run_combat: Option<bool> = None;
         // The spell list wants reading once on this link (#10).
         let mut spells_due = true;
         let mut putting: Option<(Equipper, String)> = None;
@@ -1747,6 +1753,12 @@ impl Runner {
                             }
                         }
                         let ended = self.watch_walk(&mut walker, &mut walk_seen);
+                        // A run ends: combat as it was before it (#158).
+                        if walker.is_none()
+                            && let Some(prev) = run_combat.take()
+                        {
+                            self.apply(Effect::SetAuto(AutoSwitch::Combat, prev), &mut pacer, &mut combat, &mut party, Instant::now());
+                        }
                         // A bot that fights by level asks its level at once (#125).
                         if in_game
                             && driving
@@ -1910,8 +1922,15 @@ impl Runner {
                         self.decision("goto_dropped", json!({"to": format!("{}/{}", to.0, to.1), "why": "the routine is running"}));
                         self.report(Report::Walk(WalkState::Failed("the routine is walking the bot: @stop it first".into())));
                     }
-                    Some(Command::Goto { to, rules }) if in_game && logging_off.is_none() && seat.is_none() => {
-                        self.decision("goto", json!({"to": format!("{}/{}", to.0, to.1), "rules": format!("{rules:?}")}));
+                    Some(Command::Goto { to, rules, run }) if in_game && logging_off.is_none() && seat.is_none() => {
+                        self.decision("goto", json!({"to": format!("{}/{}", to.0, to.1), "rules": format!("{rules:?}"), "run": run}));
+                        // A run: combat off for the walk, what it was kept to put back.
+                        if run {
+                            let prev = *run_combat.get_or_insert(self.auto.combat);
+                            if prev {
+                                self.apply(Effect::SetAuto(AutoSwitch::Combat, false), &mut pacer, &mut combat, &mut party, Instant::now());
+                            }
+                        }
                         match self.spec.rooms.clone() {
                             Some(book) => {
                                 let mut w = Walker::new(to, book, WALK_STEP_WAIT).with_rules(rules);
@@ -1927,6 +1946,12 @@ impl Runner {
                                 self.watch_walk(&mut walker, &mut walk_seen);
                             }
                             None => self.report(Report::Walk(WalkState::Failed("no game data to plan a walk on".into()))),
+                        }
+                        // A run ends: combat as it was before it (#158).
+                        if walker.is_none()
+                            && let Some(prev) = run_combat.take()
+                        {
+                            self.apply(Effect::SetAuto(AutoSwitch::Combat, prev), &mut pacer, &mut combat, &mut party, Instant::now());
                         }
                         if self.drain(&mut stream, &mut pacer).await.is_err() {
                             return LinkEnd::Lost { was_in_game: true };
@@ -2171,6 +2196,12 @@ impl Runner {
                             }
                         }
                         let ended = self.watch_walk(&mut walker, &mut walk_seen);
+                        // A run ends: combat as it was before it (#158).
+                        if walker.is_none()
+                            && let Some(prev) = run_combat.take()
+                        {
+                            self.apply(Effect::SetAuto(AutoSwitch::Combat, prev), &mut pacer, &mut combat, &mut party, Instant::now());
+                        }
                         if let Some(run) = running.as_mut().filter(|_| seat.is_none() && !unattended) {
                             self.feed_gear(run, None, &mut pacer, now);
                             self.drive_routine(run, ended, &mut pacer, &mut walker, &mut walk_seen, &mut combat, &mut rester, last_vitals, room_now, now);
