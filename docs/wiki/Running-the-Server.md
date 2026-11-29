@@ -66,7 +66,7 @@ The cards of the characters in play, your main character first:
 
 With nobody in play, Status says so and links to Characters.
 
-**Each card shows:** the name and class; HP and MP bars, and a purple XP bar with the experience still needed for the next level (or that it's ready to train); the room (map, room and name); what it's doing (`offline`, `connecting`, `logging_in`, `reconnecting`, `logging_off`, or in the game `fighting`, `resting`, `waiting` or `idle`); its target and the attack on it (a cast code or `melee`); the switches and who holds it; its party state; the routine's part and notes; a walk under way; why it last went offline; and a file error. Its **Sheet** and **History** buttons open windows (below).
+**Each card shows:** the name and class; HP and MP bars, and a purple XP bar with the experience still needed for the next level (or that it's ready to train); the room (map, room and name); what it's doing (`offline`, `connecting`, `logging_in`, `reconnecting`, `logging_off`, or in the game `fighting`, `resting`, `meditating`, `waiting` or `idle`; resting and meditating come from the prompt, so a `rest` typed by hand shows too); its target and the attack on it (a cast code or `melee`); the switches and who holds it; its party state; the routine's part and notes; a walk under way; why it last went offline; and a file error. Its **Sheet** and **History** buttons open windows (below).
 
 **A bot's card has:**
 

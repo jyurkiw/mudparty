@@ -36,6 +36,7 @@
   .mode { margin-left: auto; padding: 1px 8px; border-radius: 10px; background: var(--chip); }
   .mode.fighting { color: var(--warn); }
   .mode.offline { color: var(--dim); }
+  .mode.resting, .mode.meditating { color: var(--mp); }
   /* Read the character's file again (#94), right of the activity pill. */
   .top .reload { padding: 0 6px; line-height: 1.3; }
   /* Log out, or take an offline card off Status (#131), right of the reload button. */
@@ -339,7 +340,7 @@ const NOT_BUYING = ["bank", "training", "hospital", "tavern", "inn", "deed_shop"
 function inventoryTab(m) {
   const inv = m.sheet.inventory;
   if (!inv) return el("div", { class: "sheet-body note" }, "Not read yet. Refresh asks the game with i.");
-  const inGame = ["idle", "fighting", "resting", "waiting"].includes(m.mode);
+  const inGame = ["idle", "fighting", "resting", "meditating", "waiting"].includes(m.mode);
   const engine = m.driver === "engine";
   // An item command, then the sheets again (a bot's; a played character's when typed).
   const act = (line) => {
@@ -415,7 +416,7 @@ function ask(m, line, title) {
 // Help is the game's, the same for everyone: asked of this character if it's in the game,
 // else of anyone who is.
 function askHelp(m, topic) {
-  const inGame = (x) => ["idle", "fighting", "resting", "waiting"].includes(x.mode);
+  const inGame = (x) => ["idle", "fighting", "resting", "meditating", "waiting"].includes(x.mode);
   const who = inGame(m) ? m : (lastMsg ? lastMsg.members.find(inGame) : null);
   if (!who) { showText(`help ${topic}`, "", "Nobody is in the game to ask."); return; }
   ask(who, `help ${topic}`, `help ${topic}`);
@@ -445,7 +446,7 @@ function drawSheet() {
   const m = lastMsg && lastMsg.members.find((x) => x.name === sheetOpen.name);
   if (!m) { sheetBox.replaceChildren(el("div", { class: "sheet-body" }, "No such character.")); return; }
   const st = m.sheet.status;
-  const inGame = ["idle", "fighting", "resting", "waiting"].includes(m.mode);
+  const inGame = ["idle", "fighting", "resting", "meditating", "waiting"].includes(m.mode);
   const canRefresh = inGame && m.driver === "engine";
   const tab = (id, label) => el("button", { class: sheetOpen.tab === id ? "on" : "",
     onclick: () => { sheetOpen.tab = id; drawSheet(); } }, label);
@@ -477,7 +478,7 @@ function finding(f) {
 }
 
 function card(m) {
-  const inGame = ["idle", "fighting", "resting", "waiting"].includes(m.mode);
+  const inGame = ["idle", "fighting", "resting", "meditating", "waiting"].includes(m.mode);
   const a = m.automation;
   const toggle = (sw, on, label) => el("button", {
     class: on ? "on" : "", disabled: !inGame,
