@@ -1,7 +1,9 @@
 //! Reloading a character file from its card (#94): the file is checked as `check` does,
-//! and a running bot is restarted on it, logging off and on. Anything wrong (a file that
-//! doesn't read or has a problem, a bot that couldn't log in again) refuses the reload,
-//! and the bot runs on as it was. On the stock world.
+//! and a running bot takes it without logging off, at its next safe point (not fighting,
+//! walking or resting): combat, rest, automation, remote, party and routine. Only a changed
+//! `login` restarts it, logging off and on. Anything wrong (a file that doesn't read or has
+//! a problem, a bot that couldn't log in again) refuses the reload, and the bot runs on as
+//! it was. On the stock world.
 
 use std::fs;
 use std::path::Path;
@@ -112,13 +114,216 @@ async fn in_game(server: &Arc<Server>) -> broadcast::Receiver<BotEvent> {
     rx
 }
 
+/// The bot's lines sent to the game, for `wait`, as they come; and whether it went offline.
+async fn sends(rx: &mut broadcast::Receiver<BotEvent>, wait: Duration) -> (Vec<String>, bool) {
+    let mut sent = Vec::new();
+    let mut off = false;
+    let _ = timeout(wait, async {
+        loop {
+            match rx.recv().await {
+                Ok(BotEvent::Session {
+                    report: Report::Sent(line),
+                    ..
+                }) => sent.push(line),
+                Ok(e) if offline(&e) => off = true,
+                Ok(_) => {}
+                Err(_) => std::future::pending::<()>().await,
+            }
+        }
+    })
+    .await;
+    (sent, off)
+}
+
+/// Waits until the bot sends `line`, failing if it goes offline first.
+async fn until_sent(rx: &mut broadcast::Receiver<BotEvent>, line: &str) {
+    let e = until(rx, |e| {
+        offline(e) || matches!(e, BotEvent::Session { report: Report::Sent(l), .. } if l == line)
+    })
+    .await;
+    assert!(!offline(&e), "the bot went offline before sending {line:?}");
+}
+
+fn bot_starts(dir: &Path) -> usize {
+    let log = fs::read_to_string(dir.join("logs/server.jsonl")).unwrap();
+    log.matches("\"bot_start\"").count()
+}
+
+/// Ermias in the arena, targeting the practice dummy with nothing to hit it with.
+const UNARMED: &str = "schema: 1
+name: Ermias
+class: Warrior
+login:
+  account: Ermias
+combat:
+  targeting:
+    - priority: [\"practice dummy\"]
+";
+
+// The setup evening's slow loop (#94): `melee: a` forgotten, added, and taken at once.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_reload_restarts_a_running_bot_on_its_file() {
+async fn a_combat_change_applies_without_a_logoff() {
+    let (sm, dir, server) = server().await;
+    fs::write(dir.path().join("characters/Ermias.yaml"), UNARMED).unwrap();
+    let mut rx = in_game(&server).await;
+    let (sent, off) = sends(&mut rx, Duration::from_secs(3)).await;
+    assert!(!off);
+    assert!(
+        !sent.iter().any(|l| l.contains("practice dummy")),
+        "it attacked with nothing to attack with: {sent:?}"
+    );
+    fs::write(
+        dir.path().join("characters/Ermias.yaml"),
+        format!(
+            "{UNARMED}  melee: a
+"
+        ),
+    )
+    .unwrap();
+    let said = server.order("Ermias", Order::Reload).unwrap();
+    assert!(said.contains("without logging off"), "{said}");
+    until_sent(&mut rx, "a practice dummy").await;
+    assert_eq!(server.running(), ["Ermias"]);
+    assert_eq!(bot_starts(dir.path()), 1);
+    server.shutdown().await;
+    sm.stop().await.unwrap();
+}
+
+// Mid-fight the change waits: the practice dummy doesn't go down, so the fight goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_mid_fight_waits_for_a_safe_point() {
+    let (sm, dir, server) = server().await;
+    let armed = format!(
+        "{UNARMED}  melee: a
+"
+    );
+    fs::write(dir.path().join("characters/Ermias.yaml"), &armed).unwrap();
+    let mut rx = in_game(&server).await;
+    until_sent(&mut rx, "a practice dummy").await;
+    fs::write(
+        dir.path().join("characters/Ermias.yaml"),
+        format!(
+            "{armed}rest:
+  start_when_any: {{ hp: 10% }}
+"
+        ),
+    )
+    .unwrap();
+    server.order("Ermias", Order::Reload).unwrap();
+    until(&mut rx, |e| {
+        matches!(
+            e,
+            BotEvent::Session {
+                report: Report::ConfigWaiting { .. },
+                ..
+            }
+        )
+    })
+    .await;
+    let applied = timeout(Duration::from_secs(4), async {
+        loop {
+            if let Ok(BotEvent::Session {
+                report: Report::ConfigApplied { .. },
+                ..
+            }) = rx.recv().await
+            {
+                return;
+            }
+        }
+    })
+    .await;
+    assert!(applied.is_err(), "the change was applied mid-fight");
+    server.shutdown().await;
+    sm.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rest_change_applies_without_a_logoff() {
+    let (sm, dir, server) = server().await;
+    let quiet = "schema: 1
+name: Ermias
+class: Warrior
+login:
+  account: Ermias
+";
+    fs::write(dir.path().join("characters/Ermias.yaml"), quiet).unwrap();
+    let mut rx = in_game(&server).await;
+    let (sent, _) = sends(&mut rx, Duration::from_secs(2)).await;
+    assert!(!sent.iter().any(|l| l == "rest"), "{sent:?}");
+    // Below 9999 HP: rest at once.
+    fs::write(
+        dir.path().join("characters/Ermias.yaml"),
+        format!(
+            "{quiet}rest:
+  start_when_any: {{ hp: 9999 }}
+  tell_leader: false
+"
+        ),
+    )
+    .unwrap();
+    server.order("Ermias", Order::Reload).unwrap();
+    until_sent(&mut rx, "rest").await;
+    assert_eq!(bot_starts(dir.path()), 1);
+    server.shutdown().await;
+    sm.stop().await.unwrap();
+}
+
+// A switch set by hand stays as it was set: the file's applies only where the file changed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_switch_set_by_hand_stays_through_a_reload() {
+    let (sm, dir, server) = server().await;
+    let mut rx = in_game(&server).await;
+    server
+        .order(
+            "Ermias",
+            Order::Toggle {
+                switch: "combat".into(),
+                on: false,
+            },
+        )
+        .unwrap();
+    until(
+        &mut rx,
+        |e| matches!(e, BotEvent::Session { report: Report::Automation(a), .. } if !a.combat),
+    )
+    .await;
+    fs::write(
+        dir.path().join("characters/Ermias.yaml"),
+        ERMIAS.replace("[kill_order, assist_leader]", "[assist_leader, kill_order]"),
+    )
+    .unwrap();
+    server.order("Ermias", Order::Reload).unwrap();
+    until(&mut rx, |e| {
+        matches!(
+            e,
+            BotEvent::Session {
+                report: Report::ConfigApplied { .. },
+                ..
+            }
+        )
+    })
+    .await;
+    let card = server
+        .party()
+        .into_iter()
+        .find(|c| c.name == "Ermias")
+        .unwrap();
+    assert!(!card.automation.combat, "{:?}", card.automation);
+    server.shutdown().await;
+    sm.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_login_change_restarts_the_bot() {
     let (sm, dir, server) = server().await;
     let mut rx = in_game(&server).await;
     fs::write(
         dir.path().join("characters/Ermias.yaml"),
-        ERMIAS.replace("[kill_order, assist_leader]", "[assist_leader, kill_order]"),
+        ERMIAS.replace(
+            "account: Ermias",
+            "account: Ermias
+  takeover: false",
+        ),
     )
     .unwrap();
     let said = server.order("Ermias", Order::Reload).unwrap();
@@ -126,8 +331,7 @@ async fn a_reload_restarts_a_running_bot_on_its_file() {
     until(&mut rx, offline).await;
     until(&mut rx, state(SessionState::InGame)).await;
     assert_eq!(server.running(), ["Ermias"]);
-    let log = fs::read_to_string(dir.path().join("logs/server.jsonl")).unwrap();
-    assert_eq!(log.matches("\"bot_start\"").count(), 2, "{log}");
+    assert_eq!(bot_starts(dir.path()), 2);
     server.shutdown().await;
     sm.stop().await.unwrap();
 }
@@ -219,6 +423,25 @@ async fn the_feed_s_result_names_the_reload() {
     assert_eq!(r["order"], "reload", "{r}");
     assert_eq!(r["ok"], false, "{r}");
     assert!(r["message"].as_str().unwrap().contains("statline"), "{r}");
+    server.shutdown().await;
+    sm.stop().await.unwrap();
+}
+
+// A password written into secrets.yaml by hand is used at the next login, with no restart
+// of the server (#94).
+#[tokio::test(flavor = "multi_thread")]
+async fn secrets_yaml_is_read_again_at_each_login() {
+    let (sm, dir, server) = server().await;
+    fs::write(dir.path().join("secrets.yaml"), "accounts: {}\n").unwrap();
+    let why = server.start_bot("Ermias").unwrap_err().to_string();
+    assert!(why.contains("Ermias"), "{why}");
+    fs::write(
+        dir.path().join("secrets.yaml"),
+        "accounts:\n  Ermias: \"ermias1\"\n",
+    )
+    .unwrap();
+    let mut rx = in_game(&server).await;
+    runs_on(&mut rx).await;
     server.shutdown().await;
     sm.stop().await.unwrap();
 }

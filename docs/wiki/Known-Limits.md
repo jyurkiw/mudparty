@@ -7,8 +7,7 @@ What mudparty doesn't do yet, and the open issues worth knowing about while you 
 | `fight_back` rarely fires | It answers only `<monster> moves to attack you!`; most attacks print the monster's own words. Name monsters in `priority` instead. | [#85](https://github.com/jyurkiw/mudparty/issues/85) |
 | `priority: ["*"]` attacks shopkeepers | Shopkeepers and guards are monsters to the game. Name the monsters a bot should fight. | [#89](https://github.com/jyurkiw/mudparty/issues/89) |
 | `rest.start_when_any` defaults to nothing | A bot with no start line never rests by itself. | |
-| Editing a running bot's file | Only a new `statline` applies at once; for anything else, ↻ on its card checks the file and restarts the bot (a logoff and back on). | [#94](https://github.com/jyurkiw/mudparty/issues/94) |
-| `secrets.yaml` | Read only when the server starts: restart it after adding a password. | [#94](https://github.com/jyurkiw/mudparty/issues/94) |
+| Editing a running bot's file | Saving applies only a new `statline`; for the rest, press ↻ on its card (it applies without a logoff, at the next safe point). A changed `login` still logs the bot off and on. | |
 | An attack sent twice | Just after `*Combat Engaged*`, now and then, which turns combat off for a moment. Kills still happen. | [#87](https://github.com/jyurkiw/mudparty/issues/87) |
 | A torch that burns out | Replaced only at the next gear check, after a rest. | [#86](https://github.com/jyurkiw/mudparty/issues/86) |
 | A circuit's HP line on the way | Checked as it sets off; a bot worn down on the way (by another lair it walks through) still goes in. | [#88](https://github.com/jyurkiw/mudparty/issues/88) |

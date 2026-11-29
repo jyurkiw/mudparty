@@ -31,8 +31,8 @@ pub use routine::{
     RoutineSettings, RuleSettings, Seen, TrainEnd,
 };
 pub use session::{
-    AutoState, Command, Inviter, Offline, Report, Seat, SeatInput, SessionHandle, SessionSpec,
-    SessionState, StatlineStore, Upstream, spawn, spawn_seated,
+    AutoState, Command, Inviter, LiveConfig, Offline, Report, Seat, SeatInput, SessionHandle,
+    SessionSpec, SessionState, StatlineStore, Upstream, spawn, spawn_seated,
 };
 pub use sheet::{
     Coins, Encumbrance, Experience, Inventory, Magic, SheetItem, SheetPart, SheetReader, Stat,

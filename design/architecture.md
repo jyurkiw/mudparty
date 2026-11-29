@@ -387,6 +387,30 @@ behind.
   combat-only sections. Then it sends `ack_config`. Until the ack arrives the page marks
   that bot **config pending**.
 
+**As built (#94, 2026-11-28).** Saving a file applies only its `statline` by itself, so a
+half-edited file never reaches a bot. The rest applies when the card's ↻ is pressed, after
+`check` passes:
+- The server sends the session `Command::Apply` with everything the file sets but its
+  login: combat, rest, remote, party (from the party file too), routine and gear,
+  automation and statline. The session keeps it in its spec, so a reconnect uses it.
+- The engines take it at the bot's next **safe point**: in the game, no attack under way
+  (`Combat::in_fight`, not merely a target picked), no walk, no rest, and no gear or
+  training errand. Until then the card says `config … waits for a safe point`
+  (`Report::ConfigWaiting`), then `config …` (`ConfigApplied`).
+- **Combat** keeps what it knows (the roster, allies, level, kill order) and takes the
+  new plan. **Rest** keeps its state. **Remote** is replaced. **A new leader** is joined
+  (`par`, then an invitation); with no leader the bot stops following, but stays in the
+  game party until it logs off. **The routine** starts again from the top, keeping its lair
+  clocks, trainers that refused it, how the bot last looked, and a pause. Gear it skipped is
+  tried again.
+- **Switches**: only those the file changed are set, so one flipped by an @ command or
+  the page stays as it was set.
+- The bot then sends a bare Enter, so the room and a prompt come back and the engines act
+  on the new settings at once.
+- **A changed `login`** needs a new session: ↻ logs the bot off and on, as before.
+- `secrets.yaml` is read again at every login, so a password written by hand needs no
+  restart of the server.
+
 ### 5.2 Game data changed
 
 - The `gamedata.sqlite` file has a `gamedata_rev` (the import's content hash) in its `meta`
@@ -2569,7 +2593,7 @@ None of them blocks a save or a login. They're reported in four places: by `chec
 - **New files** go to `characters/<name>.yaml`, named after the character, always `.yaml`. A name that already has a file is refused.
 - **Conflicts:** the editor holds the file's revision from when it opened (the content hash, `files::revision`). A save whose file has changed on disk since is refused. The editor then offers to load the new version, or to see the two side by side in the YAML tab.
 - **The password** goes into `secrets.yaml` under the account, replacing an old one, other accounts left alone, written the same atomic way. The page never reads passwords back.
-- **After a save** the card shows the new file at once, as for a hand edit. A running bot takes it through #94's reload. Until #94 is built, the editor says the bot needs a Stop and Start.
+- **After a save** the card shows the new file at once, as for a hand edit. A running bot takes it through #94's reload (↻), without a logoff (*§5.1*).
 
 ### 16.5 New characters
 
@@ -2759,7 +2783,7 @@ The rows are dragged by the whole row.
 - **Log in party** logs in every member that isn't in play: the leader first, then the others in order, a second apart, so the members find the leader in the game to join.
   - A leader played in MudPlay isn't logged in. The members join when it's there, as party join already waits and asks again (*§6.5*).
 - **Log out party** logs out every member the server runs, the leader last.
-- **A member in play when it changes party**: what's changed is the file, and the game party isn't touched while it plays. The row says `joins <leader> at its next login` (or `leaves <leader>'s party`), and ↻ (reload, #94) restarts it on the change. The cards carry what it takes: `session_leader`, whom its session set out to join, and `next_leader`, whom it would join now (#133).
+- **A member in play when it changes party**: what's changed is the file, and the game party isn't touched while it plays. The row says `joins <leader> at its next login` (or `leaves <leader>'s party`), and ↻ (reload, #94) applies the change without a logoff: the bot joins its new leader (*§5.1*). The cards carry what it takes: `session_leader`, whom its session set out to join, and `next_leader`, whom it would join now (#133).
 - **While a row is dragged, or a name edited**, the page holds the Characters view still, so a feed update doesn't drop the drag or the typing; it's drawn again when that's done.
 
 ### 17.6 The server's side
