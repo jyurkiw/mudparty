@@ -1,4 +1,53 @@
 {
+  "$defs": {
+    "Banker": {
+      "description": "A member's name, or highest_charm: the member whose sheet shows the most charm.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "Coins": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "pattern": "^\\s*(\\d+(\\s+(?i:runic|platinum|gold|silver|copper))?\\s*)+$",
+          "type": "string"
+        }
+      ],
+      "description": "Money: coins (`5 gold`, `2 platinum 50 gold`; runic, platinum, gold, silver, copper) or a number of copper."
+    },
+    "Money": {
+      "additionalProperties": false,
+      "description": "A party's money settings.",
+      "properties": {
+        "bank_at": {
+          "description": "The bank to use, a place; left out, any bank the party is at.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "banker": {
+          "$ref": "#/$defs/Banker",
+          "default": "highest_charm",
+          "description": "Who holds the party's money, banks it and shops."
+        },
+        "banker_keeps": {
+          "$ref": "#/$defs/Coins",
+          "default": 0,
+          "description": "What the banker carries out of a bank run, to shop with."
+        },
+        "keep": {
+          "$ref": "#/$defs/Coins",
+          "default": 0,
+          "description": "What each other member holds back; 0 gives everything to the banker."
+        }
+      },
+      "type": "object"
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "One party's file.",
@@ -17,6 +66,17 @@
         "type": "string"
       },
       "type": "array"
+    },
+    "money": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Money"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Who banks for the party and what each member keeps (#97); none, no banker."
     },
     "name": {
       "description": "The party's name as typed: 1 to 30 letters, digits, spaces, `-` or `_`. The file is\nnamed after it: `Arena crew` is `arena-crew.yaml`.",

@@ -51,7 +51,7 @@
   .roster { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
             padding: 8px 12px; display: flex; flex-direction: column; }
   .roster h2 { font-size: 14px; margin: 4px 0 6px; }
-  .who { display: grid; grid-template-columns: 1.6em 9em 1fr 4em 8em 11em 9em; gap: 8px;
+  .who { display: grid; grid-template-columns: 1.6em 9em 1fr 4em 3em 8em 11em 4em 9em; gap: 8px;
          align-items: baseline; padding: 4px 0; border-top: 1px solid var(--line); }
   .who:first-of-type { border-top: 0; }
   .who .mode { margin-left: 0; justify-self: start; }
@@ -132,6 +132,8 @@
   .kinds { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; }
   .kinds label { display: flex; gap: 4px; align-items: center; }
   .money { display: flex; flex-direction: column; gap: 2px; }
+  .money-panel { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line);
+                 display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .section { display: flex; flex-direction: column; gap: 4px; }
   .section .head { display: flex; gap: 8px; align-items: baseline; font-weight: 600; }
   .section .head button { font-weight: normal; }
@@ -1103,7 +1105,8 @@ function cantLogIn(m) {
 /// How many traps a character's file has (#93), each listed on hover; none, nothing.
 function traps(m) {
   const fs = m.findings || [];
-  if (!fs.length) return null;
+  // An empty slot keeps the row's columns in line.
+  if (!fs.length) return el("span");
   const worst = fs.some((f) => f.level !== "note") ? "badge" : "note";
   const said = (f) => `${f.level}: ${f.field ? f.field + ": " : ""}${f.why}`;
   return el("span", { class: worst, title: fs.map(said).join("\n") }, `⚠ ${fs.length}`);
@@ -1217,7 +1220,7 @@ function who(m, p, parties) {
 function ghost(name, p, parties, why) {
   return el("div", Object.assign({ class: "who ghost" }, drag(name)),
     el("span"), el("span", { class: "name" }, name), el("span", { class: "note" }, why),
-    el("span"), el("span"), el("span"), moveMenu(name, p.file, parties));
+    el("span"), el("span"), el("span"), el("span"), el("span"), moveMenu(name, p.file, parties));
 }
 
 /// The name box of a party being renamed: Enter saves, Escape leaves it as it was.
@@ -1238,6 +1241,37 @@ function renameBox(p) {
 }
 
 /// A party's box: its name and buttons, its problems, and its members in order.
+/// A party's money (#97, design §15.3): its banker and why, and each member's coins, weight
+/// and how many more coins it can carry, from the sheets.
+function moneyPanel(p, mine) {
+  if (!p.money) return null;
+  const m = p.money;
+  const banker = p.banker
+    ? `Banker: ${p.banker.name} (${p.banker.why})`
+    : m.banker === "highest_charm"
+      ? "Banker: the most charming member, once a member's sheet is read"
+      : `Banker: ${m.banker}, not a member`;
+  const keeps = [m.keep ? `members keep ${m.keep}` : "members give everything",
+                 m.banker_keeps ? `the banker keeps ${m.banker_keeps}` : null,
+                 m.bank_at ? `banks at ${m.bank_at}` : null].filter(Boolean).join(" · ");
+  const rows = mine.map((x) => {
+    const inv = x.sheet.inventory;
+    const enc = inv && inv.encumbrance;
+    return el("tr", {},
+      el("td", {}, x.name + (p.banker && p.banker.name === x.name ? " ★" : "")),
+      el("td", {}, x.sheet.coins_value != null ? money(x.sheet.coins_value) : "—"),
+      el("td", {}, enc ? `${enc.cur}/${enc.max}` : "—"),
+      el("td", {}, x.sheet.coins_room != null ? `${x.sheet.coins_room} more coins` : "—"),
+      el("td", { class: "note" }, x.sheet.status ? `charm ${x.sheet.status.charm.value}` : "no sheet yet"));
+  });
+  return el("div", { class: "money-panel" },
+    el("div", {}, banker),
+    el("div", { class: "note" }, keeps),
+    rows.length ? el("table", { class: "items" },
+      el("tr", { class: "note" }, el("td", {}, "member"), el("td", {}, "coins"), el("td", {}, "weight"),
+        el("td", {}, "can carry"), el("td", {}, "")), ...rows) : null);
+}
+
 function partyBox(p, byName, parties) {
   const mine = p.members.map((n) => byName.get(n)).filter((m) => m && m.party_file === p.file);
   const canIn = mine.some((m) => m.can_log_in && !m.running);
@@ -1266,7 +1300,8 @@ function partyBox(p, byName, parties) {
         }
       } }, "Delete")),
     p.problems.length ? el("div", { class: "note bad" }, p.problems.join("; ")) : null,
-    ...(rows.length ? rows : [el("div", { class: "note" }, "(drop characters here)")]));
+    ...(rows.length ? rows : [el("div", { class: "note" }, "(drop characters here)")]),
+    moneyPanel(p, mine));
 }
 
 /// The Characters page (#131, #133, design §17.5): the parties, the pool of characters in

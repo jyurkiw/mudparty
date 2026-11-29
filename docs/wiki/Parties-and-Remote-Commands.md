@@ -37,7 +37,34 @@ members: [Grond, Braven, Tzarst]
 - **A change takes effect at a member's next login**, or on its card's ↻, which applies it without a logoff: the bot joins its new leader. A member taken out of a party stops following, but stays in the game party until it logs off.
 - **The server watches `parties/`**, so a file edited by hand shows at once. The page writes a file whole, so a comment in it is lost then.
 - **`check`** reads a party file too: see [Checking Your Files](Checking-Your-Files).
-- The money settings ([#97](https://github.com/jyurkiw/mudparty/issues/97)) come later, in the same file.
+
+### The party's money
+
+A party's file can say who holds its money. Shop prices go by the buyer's charm (buying costs `(110 − charm/5)%` of the list price, and selling pays `(charm/2 + 25)%`), so one member, the **banker**, holds the money, banks it and shops for everyone.
+
+```yaml
+money:
+  banker: highest_charm     # or a member's name
+  keep: 0                   # what each other member keeps
+  banker_keeps: 5 gold      # what the banker carries after a bank run
+  bank_at: newhaven-bank    # optional: the bank to use
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `banker` | `highest_charm` | A member's name, or `highest_charm`: the member whose sheet shows the most charm, ties going to the first listed. A member whose sheet hasn't been read yet isn't counted. |
+| `keep` | `0` | What each other member holds back; `0` gives everything to the banker. |
+| `banker_keeps` | `0` | What the banker carries out of a bank, to shop with. |
+| `bank_at` | any bank | The bank to use, a place. |
+
+Money is written as coins (`5 gold`, `120 silver`, `2 platinum 50 gold`; runic, platinum, gold, silver, copper) or a bare number of copper. A runic is 100 platinum, a platinum 100 gold, a gold 10 silver, and a silver 10 copper.
+
+The party's box on the Characters page shows its **money panel**:
+- the banker, and why it's the one (`named in the party file`, or `the most charm, 75`);
+- the keep settings;
+- each member's coins, weight, how many more coins it can carry, and charm, from its sheet.
+
+A named banker who isn't a member is a problem, shown on the party and by `check`. Giving to the banker, bank runs and shopping come next ([#98](https://github.com/jyurkiw/mudparty/issues/98)–[#100](https://github.com/jyurkiw/mudparty/issues/100)).
 
 **How a bot joins**, once it's in the game:
 

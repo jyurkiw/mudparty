@@ -522,3 +522,91 @@ async fn a_party_logs_in_and_the_members_join_its_leader() {
     server.shutdown().await;
     sm.stop().await.unwrap();
 }
+
+// The party's money (#97, design §15.2): the banker named in its file, a banker who isn't a
+// member shown as a problem (and by `check`), and a party order keeping the money settings
+// when it rewrites the file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_party_names_its_banker() {
+    let (sm, dir, server) = server().await;
+    fs::create_dir_all(dir.path().join("parties")).unwrap();
+    fs::write(
+        dir.path().join("parties/main.yaml"),
+        "schema: 1\nname: main\nmembers: [Ermias, Kaelen]\nmoney:\n  banker: Kaelen\n  banker_keeps: 5 gold\n",
+    )
+    .unwrap();
+    eventually("the party read", || {
+        server.parties().iter().any(|p| p.file == "main")
+    })
+    .await;
+    let p = party(&server, "main");
+    let b = p.banker.as_ref().expect("a banker");
+    assert_eq!(b.name, "Kaelen");
+    assert!(b.why.contains("named"), "{}", b.why);
+    assert_eq!(p.money.as_ref().unwrap().banker_keeps.0, 500);
+    // A party order rewrites the file, and keeps the money.
+    order(
+        &server,
+        json!({"order": "party_leader", "party": "main", "character": "Kaelen"}),
+    )
+    .unwrap();
+    assert_eq!(file(dir.path(), "main").money.unwrap().banker_keeps.0, 500);
+    // A banker who isn't a member.
+    fs::write(
+        dir.path().join("parties/main.yaml"),
+        "schema: 1\nname: main\nmembers: [Ermias, Kaelen]\nmoney: { banker: Mira }\n",
+    )
+    .unwrap();
+    eventually("the banker problem", || {
+        party(&server, "main")
+            .problems
+            .iter()
+            .any(|p| p.contains("Mira"))
+    })
+    .await;
+    assert!(party(&server, "main").banker.is_none());
+    let checked =
+        mudparty_server::check(dir.path(), &dir.path().join("parties/main.yaml"), None).unwrap();
+    assert!(
+        checked.problems.iter().any(|p| p.contains("banker")),
+        "{:?}",
+        checked.problems
+    );
+    server.shutdown().await;
+    sm.stop().await.unwrap();
+}
+
+// `highest_charm`: the member whose sheet shows the most charm, once sheets are read.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_most_charming_member_banks() {
+    let (sm, dir, server) = server().await;
+    fs::create_dir_all(dir.path().join("parties")).unwrap();
+    fs::write(
+        dir.path().join("parties/main.yaml"),
+        "schema: 1\nname: main\nmembers: [Kaelen, Ermias]\nmoney: { banker: highest_charm }\n",
+    )
+    .unwrap();
+    eventually("the party read", || {
+        server.parties().iter().any(|p| p.file == "main")
+    })
+    .await;
+    assert!(
+        party(&server, "main").banker.is_none(),
+        "nobody's sheet is read yet"
+    );
+    server.start_bot("Ermias").unwrap();
+    server.start_bot("Kaelen").unwrap();
+    eventually("both sheets read", || {
+        card(&server, "Ermias").sheet.status.is_some()
+            && card(&server, "Kaelen").sheet.status.is_some()
+    })
+    .await;
+    let ermias = card(&server, "Ermias").sheet.status.unwrap().charm.value;
+    let kaelen = card(&server, "Kaelen").sheet.status.unwrap().charm.value;
+    let want = if ermias > kaelen { "Ermias" } else { "Kaelen" };
+    let b = party(&server, "main").banker.expect("a banker");
+    assert_eq!(b.name, want, "Ermias {ermias}, Kaelen {kaelen}");
+    assert!(b.why.contains("charm"), "{}", b.why);
+    server.shutdown().await;
+    sm.stop().await.unwrap();
+}

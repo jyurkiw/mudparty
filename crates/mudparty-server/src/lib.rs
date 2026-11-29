@@ -48,7 +48,7 @@ pub use check::{Checked, check, check_text};
 pub use editor::{Choices, EditChecked, EditInput, Opened, Saved};
 use findings::Facts;
 pub use findings::{Finding, Level};
-pub use parties::{PartyOrder, PartyView};
+pub use parties::{BankerView, PartyOrder, PartyView};
 
 /// Waits before each reconnect of a lost link; the last one repeats (design §6.2).
 const RECONNECT: [u64; 4] = [5, 10, 30, 60];
