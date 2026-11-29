@@ -2922,3 +2922,96 @@ The user said to start (2026-11-28) without changing these, so they stand until 
 2. **The main character** is named on the "can't log in" line, and can be dragged into a party to lead it.
 3. **`autostart`** is ignored, with a warning, so old files keep loading.
 4. **Log out party** is built, mirroring Log in party.
+
+## 18. 1.2: the browser map, and playing outside the newbie zone (designed 2026-11-29)
+
+What the user wants from 1.2 (2026-11-28):
+
+- "My goal is to get mudparty playable so I can test it with characters on a realm on my
+  computer outside of the newbie zone. So, at a minimum we need to support most low-level
+  combat as well as several different kinds of loops."
+- "I think 1.2 is going to have to be the graphical map interface. It needs to be on-par
+  with MudPlay's map. Only in a browser."
+
+So 1.2 is the map, and what a party needs to play past Newhaven. The party director (#59,
+#54), 1.2's old subject, moves to 1.3.
+
+### 18.1 What "on par with MudPlay's map" means
+
+MudPlay's map (`Controls/MapControl.cs`, `Game/Map/`, `Views/Navigation/NavigationWindow.axaml`,
+read 2026-11-29) is a room graph from the game data, laid out by a breadth-first walk
+(`BfsMapper`), drawn as cells joined by exit lines. The parts that make it what it is:
+
+| MudPlay | 1.2 | Issue |
+|---|---|---|
+| Layout from a room by its exits; up/down as glyphs on a cell; other levels drawn faintly | yes | #69 |
+| Pan by drag, zoom about the cursor (cells shrink to dots, then lines drop), follow the player until the user browses, *Center on player / destination / this room* | yes | #69 |
+| Hover tooltip: name, key, exits, shop, room spell, lair monsters | yes | #69 |
+| The current room; every character's room (a party) | yes | #69 |
+| The walk path, its preview, the leader's route | yes | #69 |
+| Room details panel: name, exits, shop link, room spell, lair | yes | #157 |
+| Search a room by name, *Center on…* | yes | #157 |
+| Overlays: lairs (respawn timers, monster counts), shops, trainers, banks, boss rooms, death rooms, avoided rooms, level-gated rooms, teleports | yes | #70 |
+| Legend, and an *Overlays* menu to turn each on and off | yes | #70 |
+| Right-click: *Walk here*, *Run* (walk with combat off), set and clear a destination, *Go* | yes | #158 |
+| Saved destinations: *Save as Go To*, favourites, recent destinations | yes, as places in the local places file | #158 |
+| *Toggle: Avoid this room*, written to the local places file | yes | #158 |
+| Loop builder: click waypoints, the gaps filled by the router, *Save as loop*; the running loop's rooms numbered, and the room it's on highlighted | yes | #71 |
+| Auto-Lair waypoints and approach paths | as the circuit (#67) a bot runs, shown | #70 |
+| Sprint mode, stash rooms, gang houses, *I'm Rooming*, exp/hour estimates, boats, teleport spells, MegaMud path comparison | no: not in silvermere's stock world, or not needed to play | |
+
+Only in a browser: the page draws it (SVG, or a canvas when SVG is too slow for a whole
+realm), with no install. The server works out the layout, so the page only draws.
+
+### 18.2 The layout, on the server
+
+- `GET /map?from=<key>&radius=<n>` gives cells: each room's key, grid `x`/`y`, level,
+  name, exits (direction, to, kind: door, gate, secret, blocked) and its flags for the
+  overlays. Up and down are flags on the cell, not a third axis.
+- Built from the compiled room files (*§14*), a breadth-first walk from `from` as
+  `BfsMapper` does. A room the geometry won't fit (north then south not coming back) is
+  left out of this layout and its exit drawn as a stub; a layout with many stubs is tried
+  again from a more central room. The local places file can pin a room's cell.
+- Cached per origin, dropped when the places files change.
+- The page asks again as a character walks off the drawn area.
+
+### 18.3 Driving it from the page
+
+Everything the map does is an order the server already has, or a small new one:
+
+- *Walk here* and *Run* are `Order::Goto`, *Run* with combat off for the walk.
+- A destination is kept per character on the page and walked with *Go*.
+- *Save as Go To* and *Avoid this room* write the local places file (`places/<area>.local.yaml`),
+  the file a person edits, and the server reloads it.
+- *Save as loop* writes a routine (`routines/<name>.yaml`) with a loop rule (#18).
+
+### 18.4 Playing past Newhaven
+
+What a party needs to play a low-level area away from Newhaven's arena, from the open
+issues, as 1.2:
+
+- **Combat:** monsters' own attack lines read, so `fight_back` works (#85); the double
+  attack after `*Combat Engaged*` (#87); never attacking shopkeepers and townsfolk (#89);
+  the low-HP escape (#16); picking up coins after a kill (#102).
+- **Loops:** walk paths and loops (#18); sweeps of an area (#68); a circuit not entered
+  below its HP line (#88); a new torch when the old one burns out (#86).
+- **The test that says it's done** (#159): a party of three walks from Newhaven to a low-level
+  area away from town, runs a loop there with the main character played through MudPlay or
+  not, fights what it meets, rests, banks and shops in town, and comes back, for an hour on
+  the stock world with nobody touching it.
+
+### 18.5 Build order
+
+1. The layout on the server and the read-only map (#69).
+2. The room details panel and search (#157).
+3. Overlays and the legend (#70).
+4. Map actions: walking, destinations, saved Go Tos, avoiding (#158).
+5. Loops: #18, then building them on the map (#71).
+6. The combat gaps (#85, #87, #89, #16, #102) and the other loop pieces (#68, #88, #86),
+   as the hour-long test finds them.
+
+### 18.6 Not decided
+
+- Whether the page draws with SVG or a canvas: SVG until a whole realm is too slow.
+- How far the map reaches by default: MudPlay draws the whole realm; the page may want an
+  area at a time.
