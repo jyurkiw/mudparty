@@ -82,7 +82,14 @@ The page can also send money the other way, for a training fee say: the **give m
 
 A run starts by itself when the banker comes into a bank holding more than `banker_keeps`, or while a member holds more than `keep`. It also starts from the panel's **Bank run** button, or `@bank` from an allowed player. Each deposit shows on the banker's card, and the run ends with `bank run done: 2 deposits, 120000 copper on deposit`. A banker played in MudPlay doesn't bank by itself, or on the button, yet. A member not in the bank room keeps its coins until the next run.
 
-Shopping comes next ([#100](https://github.com/jyurkiw/mudparty/issues/100)).
+**Shopping.** Prices go by the buyer's charm, so the banker buys the party's gear. A member **wants** an item of its `gear:` that its inventory sheet doesn't show. When the banker is in a shop that sells something wanted (by the compiled room files):
+
+1. It sends `list`, and reads each item's price at its own charm.
+2. It buys each wanted item the shop sells, cheapest first. When it can't afford one, its card says so, with the price, and it stops there: nothing dearer is affordable either.
+3. It gives each item to its owner (`give club to Kaelen`) if the owner is in the room. Otherwise it **holds** the item, shown on the money panel, presses Enter now and then to see who's there, and gives it when they meet. An owner that can't carry it leaves it held.
+4. The owner puts it on as its `gear:` says (`wield`, `wear` or `light`), and its sheet is read again.
+
+Shopping starts by itself when the banker comes into such a shop, or when a member's sheet shows a want while the banker is in one. It also starts from the panel's **Shop** button, or `@shop`. Nothing is bought twice on one visit. A banker played in MudPlay doesn't shop by itself, or on the button, yet. A routine's own `gear` rule still buys for itself, at its own charm. Selling through the banker comes next ([#100](https://github.com/jyurkiw/mudparty/issues/100)).
 
 **How a bot joins**, once it's in the game:
 
@@ -148,6 +155,7 @@ remote:
 | `@invite` | The bot invites the sender into its party. | nothing; refused with `{I'm following <leader>; denied.}` while it follows someone |
 | `@join [leader]` | The bot joins the sender's party, or the named leader's. | nothing; refused the same way, unless it's from the leader already followed |
 | `@bank` | If the bot is its party's banker and stands in a bank, a bank run, as the panel's button. | nothing; ignored by any other member |
+| `@shop` | If the bot is its party's banker and stands in a shop, it buys the members' gear there, as the panel's **Shop** button. | nothing; ignored by any other member |
 
 - A switch you set stays set across reconnects, until the bot is stopped.
 - `@where`, `@status` and `@exp` ask the game first (`/room`, or `exp`). One question serves every query waiting on it, and after 5 s with no answer the reply says what's known (`Location unknown`).

@@ -176,6 +176,65 @@ fn cases() -> Vec<Case> {
         ),
         msg("exp_capped", Msg::ExpCapped, vec![E::ExpCapped]),
         // giving coins (#98, design §15.4)
+        // the banker's shopping (#100)
+        msg(
+            "shop_row",
+            Msg::ShopRow {
+                name: s("padded vest                  "),
+                qty: s("31      "),
+                price: s("   12 gold crowns"),
+                flag: s(""),
+            },
+            vec![E::ShopRow {
+                name: s("padded vest"),
+                price: Some(12),
+                coin: Some(s("gold")),
+                flag: None,
+            }],
+        ),
+        msg(
+            "shop_row",
+            Msg::ShopRow {
+                name: s("quarterstaff                 "),
+                qty: s("31      "),
+                price: s("    Free"),
+                flag: s(" (You can't use)"),
+            },
+            vec![E::ShopRow {
+                name: s("quarterstaff"),
+                price: None,
+                coin: None,
+                flag: Some(s("You can't use")),
+            }],
+        ),
+        msg(
+            "gave_item",
+            Msg::GaveItem {
+                item: s("padded vest"),
+                who: s("Kaelen"),
+            },
+            vec![E::GaveItem {
+                item: s("padded vest"),
+                who: s("Kaelen"),
+            }],
+        ),
+        msg(
+            "got_item",
+            Msg::GotItem {
+                who: s("Ermias"),
+                item: s("club"),
+            },
+            vec![E::GotItem {
+                who: s("Ermias"),
+                item: s("club"),
+            }],
+        ),
+        msg(
+            "cannot_accept",
+            Msg::CannotAccept { who: s("Kaelen") },
+            vec![E::CannotAccept { who: s("Kaelen") }],
+        ),
+        msg("give_forbidden", Msg::GiveForbidden, vec![E::GiveForbidden]),
         // banks (#99)
         msg(
             "bank_deposit",

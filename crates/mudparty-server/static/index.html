@@ -1275,8 +1275,16 @@ function moneyPanel(p, mine) {
     disabled: !b.running,
     title: "In a bank: deposit everything, round after round as the members give",
     onclick: () => order(b.name, { order: "bank_run" }) }, "Bank run") : null;
+  // Shopping (#100): the members' gear, bought by the banker here, and what it holds.
+  const shop = b ? el("button", {
+    disabled: !b.running,
+    title: "In a shop: buy the members' gear it sells, cheapest first",
+    onclick: () => order(b.name, { order: "shop" }) }, "Shop") : null;
+  const held = b && b.sheet.held && b.sheet.held.length
+    ? `Holding: ${b.sheet.held.map((h) => `${h.item} for ${h.owner}`).join(", ")}` : null;
   return el("div", { class: "money-panel" },
-    el("div", {}, banker, " ", run),
+    el("div", {}, banker, " ", run, " ", shop),
+    held ? el("div", { class: "note" }, held) : null,
     el("div", { class: "note" }, keeps),
     banked ? el("div", {}, banked) : null,
     full,

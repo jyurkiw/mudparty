@@ -159,6 +159,34 @@ pub enum Event {
     },
     /// `Why would you want to give to that?`: no such player here.
     GiveToWhat,
+    /// One row of a shop's `list` (#100): the item, and its price at the buyer's charm as
+    /// an amount of one coin (`12 gold`), none for `Free`; `flag` is `Too powerful` or
+    /// `You can't use`.
+    ShopRow {
+        name: String,
+        #[serde(default)]
+        price: Option<i64>,
+        #[serde(default)]
+        coin: Option<String>,
+        #[serde(default)]
+        flag: Option<String>,
+    },
+    /// `You just gave <item> to <who>.`
+    GaveItem {
+        item: String,
+        who: String,
+    },
+    /// `<who> just gave you <item>.`
+    GotItem {
+        who: String,
+        item: String,
+    },
+    /// `<who> cannot accept your offer.`: it can carry no more.
+    CannotAccept {
+        who: String,
+    },
+    /// `You may not give that item away!`
+    GiveForbidden,
     /// `You deposit 5 gold crowns.` (#99): what the bank took, as the game words it;
     /// `nothing` when it took none.
     Deposited {

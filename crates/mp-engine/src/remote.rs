@@ -83,6 +83,8 @@ pub enum Effect {
     Join(String),
     /// `@bank`: a bank run (#99), passed to the server, which knows who banks.
     Bank,
+    /// `@shop`: the banker shops for the party here (#100), passed to the server.
+    Shop,
     /// A query the game must be asked first (`/room`, `exp`); the session answers `to`
     /// when the game has.
     Ask {
@@ -395,6 +397,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
         "@bank",
         "the party's banker, in a bank, deposits everything",
     ),
+    (
+        "@shop",
+        "@shop",
+        "the party's banker, in a shop, buys the members' gear",
+    ),
 ];
 
 const FAILURE: &str = "command invalid or not allowed";
@@ -612,6 +619,7 @@ impl Remote {
             "@wait" => vec![Effect::Wait(req.sender.to_owned())],
             "@ok" => vec![Effect::Ok(req.sender.to_owned())],
             "@bank" => vec![Effect::Bank],
+            "@shop" => vec![Effect::Shop],
             "@invite" => match &view.following {
                 Some(l) => self.refuse(req, Some(&format!("I'm following {l}; denied."))),
                 None => vec![Effect::Send(format!("invite {}", req.sender))],

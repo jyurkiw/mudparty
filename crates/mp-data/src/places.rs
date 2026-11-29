@@ -936,6 +936,15 @@ impl Places {
         out
     }
 
+    /// What a room's shop sells, by the compiled room files (#100); nothing for a room
+    /// that isn't a shop.
+    pub fn sells(&self, key: (u32, u32)) -> &[String] {
+        self.rooms
+            .iter()
+            .find(|f| f.key == key)
+            .map_or(&[], |f| f.sells.as_slice())
+    }
+
     /// The kind of a room's shop (`weapons`, `general`, `bank`, `training`, ...); none for a
     /// room that isn't a shop.
     pub fn shop_kind(&self, key: (u32, u32)) -> Option<&str> {

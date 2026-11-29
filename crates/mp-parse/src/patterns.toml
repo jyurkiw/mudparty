@@ -139,6 +139,34 @@ event = "RefusesOffer"
 keys = ["refuses_offer", "refuses_offer_plain"]
 re = '^(?P<who>\S+) refuses your offer\.$'
 
+# A `list` row: the name in 29 columns, the quantity, then `<n> <coin name>` or `Free`,
+# and a flag in brackets for an item the buyer can't use. The coin's first word is enough.
+[[pattern]]
+event = "ShopRow"
+keys = ["shop_row"]
+re = '^(?P<name>\S(?:.{0,27}\S)?) +-?\d+ +(?:(?P<price>\d+) (?P<coin>\S+)(?: \S+)?|Free)(?: \((?P<flag>[^)]+)\))? *$'
+numbers = ["price"]
+
+[[pattern]]
+event = "GaveItem"
+keys = ["gave_item"]
+re = '^You just gave (?P<item>.+) to (?P<who>\S+)\.$'
+
+[[pattern]]
+event = "GotItem"
+keys = ["got_item"]
+re = '^(?P<who>\S+) just gave you (?P<item>.+)\.$'
+
+[[pattern]]
+event = "CannotAccept"
+keys = ["cannot_accept"]
+re = '^(?P<who>\S+) cannot accept your offer\.$'
+
+[[pattern]]
+event = "GiveForbidden"
+keys = ["give_forbidden"]
+re = '^You may not give that item away!$'
+
 [[pattern]]
 event = "Deposited"
 keys = ["bank_deposit"]

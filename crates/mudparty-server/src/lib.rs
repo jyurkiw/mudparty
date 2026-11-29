@@ -33,10 +33,10 @@ use mp_data::places::Places;
 use mp_data::{GameData, ShowsAs};
 use mp_engine::{
     AllyHp, AutoSwitch, CircuitSettings, CombatSettings, Command, Effect, GearSettings, Inviter,
-    LairClocks, LairSettings, LiveConfig, LoginSettings, Offline, PartySettings, RemoteSettings,
-    Report, RestSettings, RoomBook, RoomInfo, RouteRules, RoutineSettings, RuleSettings,
-    ScriptStep, Seat, SessionHandle, SessionSpec, SessionState, SpellFacts, Upstream, spawn,
-    spawn_seated,
+    LairClocks, LairSettings, LiveConfig, LoginSettings, Offline, PartySettings, Purchase,
+    RemoteSettings, Report, RestSettings, RoomBook, RoomInfo, RouteRules, RoutineSettings,
+    RuleSettings, ScriptStep, Seat, SessionHandle, SessionSpec, SessionState, SpellFacts, Upstream,
+    spawn, spawn_seated,
 };
 use mp_log::{RollConfig, ServerLog, StreamRolls, SystemClock};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
@@ -166,6 +166,9 @@ pub enum Order {
     /// A bank run (#99): for the party's banker, in a bank. Deposits all above the party
     /// file's `banker_keeps`, round after round as the members give, then the bankbook.
     BankRun,
+    /// Shopping (#100): for the party's banker, in a shop. Buys each member's wanted gear
+    /// the shop sells, cheapest first, and gives it to its owner.
+    Shop,
     /// Send `line` and give the page its output, under the page's `id` (`help strength`,
     /// `look club`). Played in MudPlay, the line is injected.
     Capture { id: String, line: String },
@@ -193,6 +196,9 @@ struct Bot {
 /// The server's word to a member on its banker (#98): who banks, the keep in copper, and
 /// how many more coins the banker can carry.
 type BankerWord = (Option<String>, u64, Option<i64>);
+
+/// A banker's visit to a room, and the wants it was sent there (#100).
+type ShopVisit = (Option<(u32, u32)>, Vec<Purchase>);
 
 /// A running server.
 pub struct Server {
@@ -230,6 +236,9 @@ pub struct Server {
     me: Mutex<Weak<Server>>,
     /// What each bot was last told of its party's banker (#98), so it's told only changes.
     told_banker: Mutex<BTreeMap<String, BankerWord>>,
+    /// Each banker's shop visit (#100): the room, and the wants already sent there, so a
+    /// sheet read late doesn't buy one twice.
+    shop_asked: Mutex<BTreeMap<String, ShopVisit>>,
 }
 
 impl Server {
@@ -291,6 +300,7 @@ impl Server {
             history,
             me: Mutex::new(Weak::new()),
             told_banker: Mutex::new(BTreeMap::new()),
+            shop_asked: Mutex::new(BTreeMap::new()),
         });
         *server.me.lock().expect("me lock") = Arc::downgrade(&server);
         if let Some(e) = history_error {
@@ -654,6 +664,17 @@ impl Server {
                 };
                 self.record("bank_run", json!({"character": name, "by": "order"}));
                 Command::BankRun { keeps }
+            }
+            Order::Shop => {
+                if self.banker_keeps(name).is_none() {
+                    return Err(format!("{name} isn't its party's banker"));
+                }
+                let wants = self.wants_here(name);
+                if wants.is_empty() {
+                    return Ok(format!("{name}: nothing wanted is sold here"));
+                }
+                self.record("shop", json!({"character": name, "by": "order"}));
+                Command::Shop { wants }
             }
             Order::GiveMoney { to, amount } => {
                 let lines = give_lines(&to, &amount)?;
@@ -1176,6 +1197,21 @@ impl Server {
                 if matches!(report, Report::BankAsked) {
                     let _ = me.order(&who, Order::BankRun);
                 }
+                if matches!(report, Report::ShopAsked) {
+                    let _ = me.order(&who, Order::Shop);
+                }
+                // Shopping (#100): the banker came into a shop, or a member's sheet now shows
+                // what it lacks.
+                if matches!(report, Report::Room { .. }) {
+                    me.shop_on_entering(&who, was_room);
+                }
+                if matches!(report, Report::Sheet(_)) {
+                    me.shop_for_sheet(&who);
+                }
+                // The banker gave a member its gear (#100): the member puts it on.
+                if let Report::Handed { owner, item } = &report {
+                    me.put_on(owner, item);
+                }
                 match &report {
                     // MudPlay dropped: a bot now, taking the page's orders.
                     Report::Unattended => {
@@ -1320,6 +1356,148 @@ impl Server {
                 "bank_run",
                 json!({"character": name, "by": "entering a bank"}),
             );
+        }
+    }
+
+    /// What the banker `name` should buy in the shop it stands in (#100): each member's
+    /// `gear:` item the shop sells, which the member's inventory sheet doesn't show. A member
+    /// whose inventory hasn't been read yet wants nothing, so nothing is bought twice.
+    fn wants_here(&self, name: &str) -> Vec<Purchase> {
+        let Some(key) = self
+            .cards
+            .lock()
+            .expect("cards lock")
+            .get(name)
+            .and_then(|c| c.room.as_ref().map(|r| (r.map, r.room)))
+        else {
+            return Vec::new();
+        };
+        let sells = self.places.sells(key);
+        if sells.is_empty() {
+            return Vec::new();
+        }
+        let Some(party) = self
+            .parties()
+            .into_iter()
+            .find(|p| p.banker.as_ref().is_some_and(|b| b.name == name))
+        else {
+            return Vec::new();
+        };
+        let mut wants = Vec::new();
+        for m in &party.members {
+            let Ok(c) = load_character(&self.file(m)) else {
+                continue;
+            };
+            let carried: Vec<String> = {
+                let cards = self.cards.lock().expect("cards lock");
+                let Some(inv) = cards.get(m).and_then(|c| c.sheet.inventory.clone()) else {
+                    continue;
+                };
+                inv.items
+                    .iter()
+                    .map(|i| i.name.to_ascii_lowercase())
+                    .collect()
+            };
+            for g in &c.value.gear {
+                let item = g.item.to_ascii_lowercase();
+                if sells.iter().any(|s| s.eq_ignore_ascii_case(&item)) && !carried.contains(&item) {
+                    wants.push(Purchase {
+                        item: g.item.clone(),
+                        owner: m.clone(),
+                    });
+                }
+            }
+        }
+        wants
+    }
+
+    /// Shopping by itself (#100, design §15.6): the banker came into a shop from another
+    /// room, and the shop sells something a member wants. A banker played in MudPlay shops
+    /// only when asked.
+    fn shop_on_entering(&self, name: &str, was: Option<(u32, u32)>) {
+        let here = self.room_of(name);
+        if here.is_none() || here == was || self.banker_keeps(name).is_none() {
+            return;
+        }
+        // A new visit: nothing asked for here yet.
+        self.shop_asked
+            .lock()
+            .expect("shop lock")
+            .insert(name.to_owned(), (here, Vec::new()));
+        self.shop_by_itself(name, "entering a shop");
+    }
+
+    /// A sheet came in for `name`: if it's in a party whose banker is in a shop, the shop
+    /// may sell what the sheet shows it lacks (#100).
+    fn shop_for_sheet(&self, name: &str) {
+        let banker = self.parties().into_iter().find_map(|p| {
+            p.money.as_ref()?;
+            let b = p.banker.as_ref()?.name.clone();
+            p.members.iter().any(|m| m == name).then_some(b)
+        });
+        if let Some(b) = banker
+            && self
+                .room_of(&b)
+                .is_some_and(|k| !self.places.sells(k).is_empty())
+        {
+            self.shop_by_itself(&b, "a member's sheet");
+        }
+    }
+
+    fn room_of(&self, name: &str) -> Option<(u32, u32)> {
+        self.cards
+            .lock()
+            .expect("cards lock")
+            .get(name)
+            .and_then(|c| c.room.as_ref().map(|r| (r.map, r.room)))
+    }
+
+    /// Sends the banker the wants of this shop it hasn't been asked for on this visit.
+    fn shop_by_itself(&self, name: &str, why: &str) {
+        let here = self.room_of(name);
+        let wants: Vec<Purchase> = {
+            let mut asked = self.shop_asked.lock().expect("shop lock");
+            let visit = asked.entry(name.to_owned()).or_insert((here, Vec::new()));
+            if visit.0 != here {
+                *visit = (here, Vec::new());
+            }
+            let new: Vec<Purchase> = self
+                .wants_here(name)
+                .into_iter()
+                .filter(|w| !visit.1.contains(w))
+                .collect();
+            visit.1.extend(new.iter().cloned());
+            new
+        };
+        if wants.is_empty() {
+            return;
+        }
+        let bots = self.bots.lock().expect("bots lock");
+        if let Some(b) = bots.get(name).filter(|b| !b.seated) {
+            b.handle.send(Command::Shop { wants });
+            drop(bots);
+            self.record("shop", json!({"character": name, "by": why}));
+        }
+    }
+
+    /// `owner` was given `item` by its banker (#100): it puts it on, as its `gear:` says.
+    fn put_on(&self, owner: &str, item: &str) {
+        let Ok(c) = load_character(&self.file(owner)) else {
+            return;
+        };
+        let Some(g) = c
+            .value
+            .gear
+            .iter()
+            .find(|g| g.item.eq_ignore_ascii_case(item))
+        else {
+            return;
+        };
+        if let Some(b) = self.bots.lock().expect("bots lock").get(owner) {
+            b.handle.send(Command::PutOn {
+                item: g.item.clone(),
+                how: g.how,
+            });
         }
     }
 
