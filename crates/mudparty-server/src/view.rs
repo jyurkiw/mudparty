@@ -355,6 +355,7 @@ impl Card {
                 self.vitals = Some(vitals(v));
                 self.fill_max();
             }
+            Report::Note(note) => self.event(note.clone()),
             Report::ConfigWaiting { rev } => {
                 self.event(format!(
                     "config {} waits for a safe point",

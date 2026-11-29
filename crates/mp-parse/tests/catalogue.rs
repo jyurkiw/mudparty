@@ -175,6 +175,44 @@ fn cases() -> Vec<Case> {
             vec![E::ExpGain { exp: 1250 }],
         ),
         msg("exp_capped", Msg::ExpCapped, vec![E::ExpCapped]),
+        // giving coins (#98, design §15.4)
+        msg(
+            "gave_coins",
+            Msg::GaveCoins {
+                who: s("Bob"),
+                amount: s("10"),
+                coin: s("copper"),
+            },
+            vec![E::GaveCoins {
+                who: s("Bob"),
+                amount: 10,
+                coin: s("copper"),
+            }],
+        ),
+        msg(
+            "got_coins",
+            Msg::GotCoins {
+                who: s("Alice"),
+                amount: s("250"),
+                coin: s("gold"),
+            },
+            vec![E::GotCoins {
+                who: s("Alice"),
+                amount: 250,
+                coin: s("gold"),
+            }],
+        ),
+        msg(
+            "refuses_offer",
+            Msg::RefusesOffer { who: s("Bob") },
+            vec![E::RefusesOffer { who: s("Bob") }],
+        ),
+        msg(
+            "refuses_offer_plain",
+            Msg::RefusesOfferPlain { who: s("Bob") },
+            vec![E::RefusesOffer { who: s("Bob") }],
+        ),
+        msg("give_to_what", Msg::GiveToWhat, vec![E::GiveToWhat]),
         msg(
             "monster_left_up",
             Msg::MonsterLeftUp {

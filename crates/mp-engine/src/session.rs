@@ -27,6 +27,7 @@ use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
 use crate::capture::{Captured, Capturer};
 use crate::combat::{AllyHp, Combat, CombatSettings};
+use crate::give::{GiveSettings, Giver};
 use crate::history::{HistLine, HistoryFilter};
 use crate::login::{Login, LoginAction, LoginFailure, LoginSettings};
 use crate::pacing::{Action, Pacer, PacingSettings};
@@ -46,6 +47,8 @@ const WALK_STEP_WAIT: Duration = Duration::from_secs(10);
 
 /// How long `i`, a `buy` or a `wield`/`wear` may go unanswered before it's sent again.
 const GEAR_WAIT: Duration = Duration::from_secs(10);
+/// While holding coins for the banker and not seeing it, how often to look (#98).
+const GIVE_LOOK: Duration = Duration::from_secs(20);
 /// How long the page's ask for a command's output may go unanswered (help, look).
 const CAPTURE_WAIT: Duration = Duration::from_secs(15);
 
@@ -239,6 +242,13 @@ pub enum Command {
     Config { statline: String, rev: String },
     /// Take a changed file without logging off (#94), at the next safe point.
     Apply(Box<LiveConfig>),
+    /// The party's banker, as the server sees it (#98): who banks (none: no giving), what
+    /// to keep in copper, and how many more coins the banker can carry.
+    Banker {
+        banker: Option<String>,
+        keep: u64,
+        room: Option<i64>,
+    },
     /// Attack this monster first, until it dies (`@kill`, the web page's kill box).
     Kill { target: String },
     /// An order from the web page, carried out as the @ command that does the same
@@ -313,6 +323,8 @@ pub enum Report {
     ConfigWaiting {
         rev: String,
     },
+    /// Something worth a line on the card: coins given, a banker that refused (#98).
+    Note(String),
     /// A line the session sent to the game (never a password).
     Sent(String),
     /// Where joining the leader's party stands.
@@ -512,6 +524,8 @@ struct Runner {
     spec: SessionSpec,
     /// Kept across reconnects: a switch a player set stays set.
     auto: AutoState,
+    /// The server's word on the party's banker (#98), kept across reconnects.
+    banker: (Option<String>, u64, Option<i64>),
     reports: mpsc::UnboundedSender<Report>,
     logs: Option<CharacterLogs>,
     /// Queries waiting for the game.
@@ -1372,6 +1386,17 @@ impl Runner {
             }
         }
         let mut remote = self.spec.remote.clone().map(Remote::new);
+        // Giving coins to the party's banker (#98): the server's word on the banker carries
+        // over from link to link.
+        let mut giver = Giver::new(GiveSettings {
+            name: self.spec.name.clone(),
+            retry: GEAR_WAIT,
+            look_every: GIVE_LOOK,
+        });
+        {
+            let (b, keep, room) = self.banker.clone();
+            giver.set_banker(b, keep, room);
+        }
         // A changed file waiting for a safe point (#94), and the file's switches before it.
         let mut pending: Option<(Box<LiveConfig>, Automation)> = None;
         let mut party = self.spec.party.clone().map(PartyJoin::new);
@@ -1437,6 +1462,9 @@ impl Runner {
                             }
                         }
                         if in_game && let Some(part) = sheet.on_item(&t.item) {
+                            if let SheetPart::Inventory(inv) = &part {
+                                giver.on_inventory(&inv.coins);
+                            }
                             let kind = match &part {
                                 SheetPart::Status(_) => "status",
                                 SheetPart::Inventory(_) => "inventory",
@@ -1671,6 +1699,12 @@ impl Runner {
                             self.feed_gear(run, Some(&t.item), &mut pacer, now);
                             self.drive_routine(run, ended, &mut pacer, &mut walker, &mut walk_seen, &mut combat, &mut rester, last_vitals, room_now, now);
                         }
+                        if in_game {
+                            for note in giver.on_item(&t.item) {
+                                self.decision("give", json!({"note": note}));
+                                self.report(Report::Note(note));
+                            }
+                        }
                         self.watch_states(&party, &rester, &combat, &mut seen);
                     }
                     if in_game
@@ -1799,6 +1833,11 @@ impl Runner {
                         self.report(Report::Walk(WalkState::Failed("not able to walk now".into())));
                     }
                     Some(Command::RefreshSheet) => sheet_due = true,
+                    Some(Command::Banker { banker, keep, room }) => {
+                        self.decision("banker", json!({"banker": banker, "keep": keep, "room": room}));
+                        self.banker = (banker.clone(), keep, room);
+                        giver.set_banker(banker, keep, room);
+                    }
                     Some(Command::Ally { name, hp }) => {
                         self.ally(&name, hp);
                         if let Some(c) = &mut combat {
@@ -1941,6 +1980,26 @@ impl Runner {
                                 pacer.push(line);
                             }
                         }
+                        // Coins to the banker (#98): only when all is calm, since a give ends
+                        // a rest, and never mid-walk or mid-errand.
+                        let calm = seat.is_none()
+                            && !unattended
+                            && !self.auto.stopped
+                            && !self.auto.all_off
+                            && !combat.as_ref().is_some_and(|c| c.in_fight() || c.target().is_some())
+                            && !rester.as_ref().is_some_and(Rester::resting)
+                            && last_vitals.is_none_or(|v| v.rest == mp_parse::Rest::Standing)
+                            && walker.is_none()
+                            && running.as_ref().is_none_or(|r| !r.busy());
+                        if calm && giver.take_inventory_due() {
+                            pacer.push("i");
+                        }
+                        if let Some(line) = giver.next(now, calm) {
+                            if !line.is_empty() {
+                                self.decision("give", json!({"command": line}));
+                            }
+                            pacer.push(line);
+                        }
                         let ended = self.watch_walk(&mut walker, &mut walk_seen);
                         if let Some(run) = running.as_mut().filter(|_| seat.is_none() && !unattended) {
                             self.feed_gear(run, None, &mut pacer, now);
@@ -1998,6 +2057,7 @@ async fn run_from(
     });
     let mut r = Runner {
         auto: AutoState::new(spec.automation),
+        banker: (None, 0, None),
         asks: Vec::new(),
         exp_made: 0,
         exp_since: None,
@@ -2069,6 +2129,9 @@ async fn run_from(
                             r.spec.statline = statline;
                             r.spec.config_rev = rev.clone();
                             r.report(Report::ConfigApplied { rev });
+                        }
+                        Some(Command::Banker { banker, keep, room }) => {
+                            r.banker = (banker, keep, room);
                         }
                         // No link: the next one is built from the new file.
                         Some(Command::Apply(live)) => {

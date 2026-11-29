@@ -3,6 +3,7 @@
 
 mod capture;
 mod combat;
+mod give;
 mod history;
 mod login;
 mod pacing;
@@ -17,6 +18,7 @@ mod walk;
 
 pub use capture::{Captured, Capturer};
 pub use combat::{AllyHp, Combat, CombatSettings, SpellFacts};
+pub use give::{GiveSettings, Giver};
 pub use history::{HistLine, HistoryFilter};
 pub use login::{Login, LoginAction, LoginFailure, LoginSettings, ScriptStep};
 pub use pacing::{Action, Pacer, PacingSettings};

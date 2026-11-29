@@ -121,6 +121,29 @@ numbers = ["exp"]
 
 # A kill that gains nothing, since the character holds all the experience it may without
 # training (silvermere progression/experience.rs `add_experience`); in place of ExpGain.
+# giving coins (#98, design §15.4; silvermere commands/inventory.rs `give_coins`)
+[[pattern]]
+event = "GaveCoins"
+keys = ["gave_coins"]
+re = '^You gave (?P<who>\S+) (?P<amount>\d+) (?P<coin>\S+)$'
+numbers = ["amount"]
+
+[[pattern]]
+event = "GotCoins"
+keys = ["got_coins"]
+re = '^(?P<who>\S+) gave you (?P<amount>\d+) (?P<coin>\S+)$'
+numbers = ["amount"]
+
+[[pattern]]
+event = "RefusesOffer"
+keys = ["refuses_offer", "refuses_offer_plain"]
+re = '^(?P<who>\S+) refuses your offer\.$'
+
+[[pattern]]
+event = "GiveToWhat"
+keys = ["give_to_what"]
+re = '^Why would you want to give to that\?$'
+
 [[pattern]]
 event = "ExpCapped"
 keys = ["exp_capped"]

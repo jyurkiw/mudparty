@@ -1264,9 +1264,15 @@ function moneyPanel(p, mine) {
       el("td", {}, x.sheet.coins_room != null ? `${x.sheet.coins_room} more coins` : "—"),
       el("td", { class: "note" }, x.sheet.status ? `charm ${x.sheet.status.charm.value}` : "no sheet yet"));
   });
+  // The banker can carry no more coins: the members hold theirs until a bank run (#98).
+  const b = p.banker && mine.find((x) => x.name === p.banker.name);
+  const full = b && b.sheet.coins_room != null && b.sheet.coins_room <= 0
+    ? el("div", { class: "bad" }, `${b.name} is full: the members hold their coins until a bank run`)
+    : null;
   return el("div", { class: "money-panel" },
     el("div", {}, banker),
     el("div", { class: "note" }, keeps),
+    full,
     rows.length ? el("table", { class: "items" },
       el("tr", { class: "note" }, el("td", {}, "member"), el("td", {}, "coins"), el("td", {}, "weight"),
         el("td", {}, "can carry"), el("td", {}, "")), ...rows) : null);

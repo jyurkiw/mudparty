@@ -62,9 +62,18 @@ Money is written as coins (`5 gold`, `120 silver`, `2 platinum 50 gold`; runic, 
 The party's box on the Characters page shows its **money panel**:
 - the banker, and why it's the one (`named in the party file`, or `the most charm, 75`);
 - the keep settings;
-- each member's coins, weight, how many more coins it can carry, and charm, from its sheet.
+- each member's coins, weight, how many more coins it can carry, and charm, from its sheet;
+- a warning when the banker is full.
 
-A named banker who isn't a member is a problem, shown on the party and by `check`. Giving to the banker, bank runs and shopping come next ([#98](https://github.com/jyurkiw/mudparty/issues/98)–[#100](https://github.com/jyurkiw/mudparty/issues/100)).
+A named banker who isn't a member is a problem, shown on the party and by `check`.
+
+**Giving to the banker.** Each other member gives its coins above `keep` to the banker by itself, whenever they share a room and all is calm: no fight, no rest (a give ends one), and no walk or routine errand under way. It gives the highest coin first, `give 3 gold to Ermias`, at most 32,767 of a coin at a time (the game's limit). A member holding coins that hasn't seen the banker presses Enter now and then to see who's in the room. Each give shows on the member's card (`gave Ermias 40 silver`), and the inventory is read again after it.
+
+The game gives only what the banker can carry (three coins weigh 1). When it takes nothing, the banker is full: the members stop and hold the rest, and the money panel says so, until a bank run gives it room. A banker that refuses coins (`Ermias refuses your offer.`) stops the giving until the party file changes or the banker logs on again. A banker that isn't running is given nothing.
+
+The page can also send money the other way, for a training fee say: the **give money** order, `25 silver` to a member in the same room.
+
+Bank runs and shopping come next ([#99](https://github.com/jyurkiw/mudparty/issues/99), [#100](https://github.com/jyurkiw/mudparty/issues/100)).
 
 **How a bot joins**, once it's in the game:
 

@@ -139,6 +139,26 @@ pub enum Event {
     Left {
         who: String,
     },
+    /// `You gave <who> <amount> <coin>` (#98): what went of a give, capped at what the
+    /// receiver can carry; 0 when it can carry none. `coin` is `copper`, `silver`, `gold`,
+    /// `platinum`, or the realm's name for runic.
+    GaveCoins {
+        who: String,
+        amount: i64,
+        coin: String,
+    },
+    /// `<who> gave you <amount> <coin>`: coins came to this character.
+    GotCoins {
+        who: String,
+        amount: i64,
+        coin: String,
+    },
+    /// `<who> refuses your offer.`: the receiver has NORECEIVE set.
+    RefusesOffer {
+        who: String,
+    },
+    /// `Why would you want to give to that?`: no such player here.
+    GiveToWhat,
     /// The room's `Also here:` list, players and monsters.
     AlsoHere {
         names: Vec<String>,
