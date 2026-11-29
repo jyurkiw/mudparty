@@ -36,7 +36,10 @@ const OPENED = {
 test("opening asks the server for the file and shows it", () => {
   const { s, sent } = fixture();
   s.open("Braven");
-  assert.deepEqual(sent, [{ v: 1, type: "edit_open", name: "Braven" }]);
+  assert.deepEqual(sent, [
+    { v: 1, type: "edit_open", name: "Braven" },
+    { v: 1, type: "edit_choices", name: "Braven" },
+  ]);
   assert.equal(s.state().status, "opening");
   assert.equal(s.onMessage(OPENED), true);
   const st = s.state();

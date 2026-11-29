@@ -2642,7 +2642,13 @@ It's sent once when the editor opens.
    tests it (`tests/page/*.test.js`, run by `tests/page.rs`, skipped where Node isn't
    installed). Each change is numbered, so a check answering older text is dropped.
 3. The form tabs, in this order: Character, Login, Combat (the one that most needs help),
-   Rest, Party, Gear, Routine (#112).
+   Rest, Party, Gear, Routine (#112). *As built:* the forms edit `EditorSession`'s parsed
+   file (`edit`'s `config`) through `edit(fn)`, and each change is checked as `config`;
+   `edit_checked` now carries `config` as well (the parsed file, or `null`), so the YAML
+   tab's text reads back into the forms. The pure parts (rules as the forms show them,
+   moving rules, the spells a class can cast, the settings without a form) are in
+   `editor.js` and tested under Node. Level blocks (`by_level`) have no form yet: the
+   Combat tab notes them, and a form save keeps them.
 4. New character, with the unfiled characters from silvermere's database (#113).
 5. The validator's warnings (#93) and reload (#94), as they come.
 

@@ -103,14 +103,30 @@ Anything wrong refuses the reload, says why on the card, and leaves a running bo
 
 ### Editing a file
 
-**Edit**, on a card or on a row of the Characters page, opens the character's file in a modal. Characters that can't log in yet have an Edit button too, so you can fix a file that doesn't read. Its **YAML tab** is the whole file as text:
+**Edit**, on a card or on a row of the Characters page, opens the character's file in a modal. Characters that can't log in yet have an Edit button too, so you can fix a file that doesn't read.
+
+**The form tabs** edit the file a part at a time, with pickers from the game data and your files:
+
+| Tab | What it edits |
+|---|---|
+| **Character** | the class (from the game's classes), `autostart` |
+| **Login** | the account, its password (written to `secrets.yaml` and never shown again; the tab says only whether one is set), `takeover`; or adds or removes the login |
+| **Combat** | the targeting rules in order (move them with ↑ ↓; `priority` names are offered from the game's monsters as you type), melee, spell tiers and room tiers (from the spells the class can cast, with their mana), the switches |
+| **Rest** | when to start (HP or MP below, `40%` or points) and stop (both at), `rest` or `meditate`, telling the leader |
+| **Party** | the leader, invite by injection, the role; who may send @ commands, the channels, answering refusals |
+| **Gear** | each item (offered from the shops), wield, wear or light, and the shop to buy it at |
+| **Routine** | none, or a routine from `routines/`, with its parameters (each shows the routine's default; fill one in to change it) |
+
+A form's problems and findings show at the setting they concern. A form save **rewrites the file** from what the server reads, every setting written out, defaults too: a file with comments says so when it opens, and asks before the save. Settings with no form yet (`statline`, written `login.steps`, `stealth_opener`, `unattended`, a routine written in the file) are named at the top of the form, and kept as they are; so are level blocks (`by_level`), which the Combat tab notes.
+
+Moving to the **YAML tab** shows the forms' changes as YAML, and moving back reads the text into the forms; text that doesn't read keeps you on the YAML tab, saying why. The YAML tab is the whole file as text:
 
 - **Checked as you type.** A moment after you stop typing, the server reads the file as it would and runs `check` on it. Problems (the file doesn't read, a place no walk reaches, an item no shop sells) are listed under the text, each at its setting, and block the save. The validator's findings (errors, warnings and notes, as [Checking Your Files](Checking-Your-Files#traps-findings-by-level) lists them) show too, but don't block it.
 - **Saved as typed**, comments and all, with **Save** or Ctrl+S. Tab puts in two spaces. The card shows the new file at once; a running bot takes it on its card's ↻.
 - **Changed on disk meanwhile.** If the file changed since you opened it, the save is refused and both versions are shown side by side: **Load theirs** drops what you typed, and **Keep mine** saves over the file as it is now.
 - Closing with unsaved changes asks first.
 
-The other tabs (forms for each part of the file) and **New character** are coming ([#112](https://github.com/jyurkiw/mudparty/issues/112), [#113](https://github.com/jyurkiw/mudparty/issues/113)).
+**New character** is coming ([#113](https://github.com/jyurkiw/mudparty/issues/113)).
 
 ### The sheet
 

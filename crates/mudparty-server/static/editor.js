@@ -1,11 +1,15 @@
-// The character editor's logic (#111, design §16): open a file, check it a moment after each
-// change, save it as typed, and handle a file changed on disk meanwhile. Nothing here
+// The character editor's logic (#111, #112, design §16): open a file, edit it as text (the
+// YAML tab) or through forms (the parsed file, the server's JSON of it), check it a moment
+// after each change, save it, and handle a file changed on disk meanwhile. Nothing here
 // touches the page: index.html draws `state()` and passes the feed's messages in, and
-// tests/page/editor.test.js drives it with a fake feed and clock.
+// tests/page/*.test.js drive it with a fake feed and clock.
 "use strict";
 
 /// How long typing must stop before the text is checked.
 const CHECK_AFTER_MS = 400;
+
+/// The form tabs, in order, then the YAML tab.
+const TABS = ["character", "login", "combat", "rest", "party", "gear", "routine", "yaml"];
 
 /// The field a `check` problem names: `characters/Braven.yaml: combat.melee: why` gives
 /// `combat.melee`; one about the file as a whole gives "".
@@ -26,6 +30,53 @@ function problemWhy(text) {
   return parts.join(": ");
 }
 
+/// A targeting rule as the forms show it: `kill_order`, `{ assist_leader: false }` or
+/// `{ priority: [names] }` (as the file writes them) become `{ rule, on, names }`.
+function ruleView(r) {
+  if (typeof r === "string") return { rule: r, on: true, names: [] };
+  const [rule, value] = Object.entries(r)[0];
+  if (rule === "priority") return { rule, on: true, names: [...value] };
+  return { rule, on: value !== false, names: [] };
+}
+
+/// A rule from the forms, written as the file writes it.
+function ruleFrom(v) {
+  if (v.rule === "priority") {
+    return { priority: v.names.map((n) => n.trim()).filter(Boolean) };
+  }
+  return v.on ? v.rule : { [v.rule]: false };
+}
+
+/// `list` with item `i` moved by `by` (-1 up, 1 down), as a new list.
+function move(list, i, by) {
+  const j = i + by;
+  const out = [...list];
+  if (j < 0 || j >= out.length) return out;
+  [out[i], out[j]] = [out[j], out[i]];
+  return out;
+}
+
+/// The spells a class can cast: its kind of magic, within how far into it the class goes.
+/// With no class, every spell some class could cast.
+function castable(spells, cls) {
+  return spells.filter((s) => s.magery !== 0
+    && (!cls || (cls.magery !== 0 && s.magery === cls.magery && s.magelvl <= cls.magelvl)));
+}
+
+/// The settings a file sets that have no form yet (design §16.1): saving a form keeps them.
+function unformed(c) {
+  const out = [];
+  if (c.statline != null && c.statline !== "[HP=%h/%H,MA=%m/%M]:%r") out.push("statline");
+  if (c.login && c.login.steps != null && c.login.steps !== "default-silvermere") out.push("login.steps");
+  if (c.combat && c.combat.stealth_opener) out.push("combat.stealth_opener");
+  const hang = c.unattended && c.unattended.hang_up_below;
+  if (hang != null && hang !== "30%") out.push("unattended");
+  if (c.routine && typeof c.routine === "object" && !("use" in c.routine)) {
+    out.push("routine (written in the file)");
+  }
+  return out;
+}
+
 class EditorSession {
   /// `send(msg)` puts a message on the feed; `later(fn, ms)` runs fn after ms and returns a
   /// cancel function; `changed()` is called after each change of state.
@@ -44,11 +95,15 @@ class EditorSession {
   open(name) {
     this.close();
     this.s = {
-      name, rev: null, yaml: "", comments: false, passwordSet: false,
-      dirty: false, status: "opening", problems: [], findings: [], checked: false,
-      theirs: null, error: null,
+      name, rev: null, yaml: "", config: null, comments: false, passwordSet: false,
+      password: "", dirty: false, status: "opening", problems: [], findings: [],
+      checked: false, theirs: null, error: null, tab: "character", tabNote: null,
+      // What the last change edited: the text ("yaml") or the forms ("config").
+      source: "yaml", configStale: false, choices: null,
     };
     this.send({ v: 1, type: "edit_open", name });
+    // The forms' pickers: classes, spells, monsters, items, routines, characters.
+    this.send({ v: 1, type: "edit_choices", name });
     this.changed();
   }
 
@@ -71,13 +126,12 @@ class EditorSession {
     return Object.assign({}, s, {
       canSave: s.status === "ready" && s.dirty && s.checked && s.problems.length === 0
         && s.theirs == null,
+      losesComments: s.comments && s.source === "config",
     });
   }
 
-  /// The text as typed now.
-  type(text) {
-    if (!this.s) return;
-    this.s.yaml = text;
+  /// A change made: checked once typing or clicking stops.
+  touched() {
     this.s.dirty = true;
     this.s.checked = false;
     this.s.status = this.s.theirs == null ? "ready" : "conflict";
@@ -86,27 +140,75 @@ class EditorSession {
     this.changed();
   }
 
+  /// The text as typed now (the YAML tab).
+  type(text) {
+    if (!this.s) return;
+    this.s.yaml = text;
+    this.s.source = "yaml";
+    this.touched();
+  }
+
+  /// A form's change: `fn` edits a copy of the parsed file.
+  edit(fn) {
+    if (!this.s || !this.s.config) return;
+    const c = JSON.parse(JSON.stringify(this.s.config));
+    fn(c);
+    this.s.config = c;
+    this.s.source = "config";
+    this.touched();
+  }
+
+  /// The account's password, sent with the next save (and never shown again).
+  setPassword(p) {
+    if (!this.s) return;
+    this.s.password = p;
+    this.touched();
+  }
+
+  /// Moves to a tab. A form tab needs the text to read; if it doesn't, the YAML tab stays.
+  setTab(tab) {
+    if (!this.s || !TABS.includes(tab)) return;
+    this.s.tabNote = null;
+    if (tab !== "yaml" && (this.s.configStale || !this.s.config)) {
+      this.s.tab = "yaml";
+      this.s.tabNote = "The text doesn't read, so the forms can't show it: fix it here first.";
+    } else {
+      this.s.tab = tab;
+    }
+    this.changed();
+  }
+
   schedule() {
     if (this.cancel) this.cancel();
     this.cancel = this.later(() => {
       this.cancel = null;
       if (!this.s) return;
-      this.checking = { seq: this.seq, yaml: this.s.yaml };
+      this.checking = { seq: this.seq };
       if (this.s.theirs == null) this.s.status = "checking";
-      this.send({ v: 1, type: "edit_check", name: this.s.name, yaml: this.s.yaml });
+      this.send(Object.assign({ v: 1, type: "edit_check", name: this.s.name }, this.body()));
       this.changed();
     }, CHECK_AFTER_MS);
   }
 
-  save() {
+  /// The file as the last change has it: the forms' parsed file, or the text.
+  body() {
+    return this.s.source === "config" ? { config: this.s.config } : { yaml: this.s.yaml };
+  }
+
+  /// Saves. A form save rewrites the file, so one with comments needs `loseComments`.
+  save(opts = {}) {
     const st = this.state();
     if (!st || !st.canSave) return;
+    if (st.losesComments && !opts.loseComments) return;
     this.s.status = "saving";
-    this.send({ v: 1, type: "edit_save", name: this.s.name, rev: this.s.rev, yaml: this.s.yaml });
+    const msg = Object.assign({ v: 1, type: "edit_save", name: this.s.name, rev: this.s.rev }, this.body());
+    if (this.s.password) msg.password = this.s.password;
+    this.s.sentPassword = !!this.s.password;
+    this.send(msg);
     this.changed();
   }
 
-  /// After a conflict: keep the typed text, to save over the file as it is now.
+  /// After a conflict: keep the edits, to save over the file as it is now.
   keepMine() {
     if (!this.s || this.s.theirs == null) return;
     this.s.theirs = null;
@@ -118,17 +220,21 @@ class EditorSession {
     this.changed();
   }
 
-  /// After a conflict: load the file as it is now, dropping what was typed.
+  /// After a conflict: load the file as it is now, dropping the edits.
   takeTheirs() {
     if (!this.s || this.s.theirs == null) return;
     this.s.yaml = this.s.theirs;
     this.s.rev = this.s.theirsRev;
     this.s.theirs = null;
     this.s.dirty = false;
-    this.s.checked = true;
     this.s.problems = [];
+    this.s.source = "yaml";
     this.s.status = "ready";
+    // Its parsed file, for the forms, comes with the check.
     this.seq += 1;
+    this.s.checked = false;
+    this.schedule();
+    this.s.dirty = false;
     this.changed();
   }
 
@@ -140,27 +246,41 @@ class EditorSession {
       case "edit":
         s.rev = msg.rev;
         s.yaml = msg.yaml;
+        s.config = msg.config || null;
+        s.configStale = !msg.config;
         s.comments = !!msg.comments;
         s.passwordSet = !!msg.password_set;
         s.dirty = false;
         s.checked = true;
         s.status = "ready";
+        s.source = "yaml";
+        s.tab = msg.config ? s.tab : "yaml";
         // What a file already on disk holds is checked once, for its findings.
         this.seq += 1;
-        this.checking = { seq: this.seq, yaml: s.yaml };
+        this.checking = { seq: this.seq };
         this.send({ v: 1, type: "edit_check", name: s.name, yaml: s.yaml });
         break;
       case "edit_checked": {
-        // A save refused comes back as a check of the text saved.
+        // A save refused comes back as a check of what was saved.
         if (s.status === "saving") {
           s.status = "ready";
         } else if (!this.checking || this.checking.seq !== this.seq) {
-          return true; // for text since changed
+          return true; // for an edit since changed
         }
         this.checking = null;
         s.problems = (msg.problems || []).map((t) => ({ field: problemField(t), why: problemWhy(t), text: t }));
         s.findings = msg.findings || [];
         s.checked = true;
+        if (s.source === "config") {
+          // The YAML tab shows what a save would write.
+          if (msg.yaml) s.yaml = msg.yaml;
+        } else if (msg.config) {
+          // The forms follow the text.
+          s.config = msg.config;
+          s.configStale = false;
+        } else if (s.problems.length) {
+          s.configStale = true;
+        }
         if (s.status === "checking") s.status = "ready";
         break;
       }
@@ -168,6 +288,12 @@ class EditorSession {
         s.rev = msg.rev;
         s.dirty = false;
         s.status = "saved";
+        if (s.sentPassword) s.passwordSet = true;
+        s.password = "";
+        s.sentPassword = false;
+        break;
+      case "choices":
+        s.choices = msg;
         break;
       case "edit_conflict":
         s.theirs = msg.yaml;
@@ -189,4 +315,8 @@ class EditorSession {
   }
 }
 
-if (typeof module !== "undefined") module.exports = { EditorSession, problemField, problemWhy };
+if (typeof module !== "undefined") {
+  module.exports = {
+    EditorSession, TABS, problemField, problemWhy, ruleView, ruleFrom, move, castable, unformed,
+  };
+}
