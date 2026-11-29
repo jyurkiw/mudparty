@@ -2649,7 +2649,11 @@ It's sent once when the editor opens.
    moving rules, the spells a class can cast, the settings without a form) are in
    `editor.js` and tested under Node. Level blocks (`by_level`) have no form yet: the
    Combat tab notes them, and a form save keeps them.
-4. New character, with the unfiled characters from silvermere's database (#113).
+4. New character, with the unfiled characters from silvermere's database (#113). *As
+   built:* a header button; `EditorSession.startNew` asks for the choices (`unfiled`
+   among them) and `create` saves `newConfig` (name, class, a login for the account) with
+   no revision and the password, then opens the file on its tabs. A name is letters only
+   and new, checked on the page before it's sent (`nameProblem`) and again by the server.
 5. The validator's warnings (#93) and reload (#94), as they come.
 
 #58 is the whole of it.

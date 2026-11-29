@@ -77,6 +77,25 @@ function unformed(c) {
   return out;
 }
 
+/// A new character's file (#113): its name, a class if given, and a login for the account
+/// (the name, if none is given).
+function newConfig({ name, class: cls, account }) {
+  const c = { schema: 1, name };
+  if (cls) c.class = cls;
+  c.login = { account: (account || "").trim() || name, steps: "default-silvermere", takeover: true };
+  return c;
+}
+
+/// Why `name` can't be a new character's, or null: letters only, as the game's first names
+/// are, and no file of that name already.
+function nameProblem(name, existing) {
+  const n = (name || "").trim();
+  if (!n) return "a new character needs a name";
+  if (!/^[A-Za-z]{1,30}$/.test(n)) return "a name is letters only, as the game's first names are";
+  if (existing.some((e) => e.toLowerCase() === n.toLowerCase())) return `${n} already has a file`;
+  return null;
+}
+
 class EditorSession {
   /// `send(msg)` puts a message on the feed; `later(fn, ms)` runs fn after ms and returns a
   /// cancel function; `changed()` is called after each change of state.
@@ -91,16 +110,52 @@ class EditorSession {
     this.checking = null;
   }
 
-  /// Opens `name`'s file.
-  open(name) {
+  /// New character (#113): the form for a name, class, account and password, with the
+  /// choices (and the characters in silvermere's database with no file yet).
+  startNew() {
     this.close();
-    this.s = {
+    this.s = this.blank("");
+    this.s.status = "new";
+    this.send({ v: 1, type: "edit_choices", name: "" });
+    this.changed();
+  }
+
+  /// Saves the new file, with no revision; once saved, the editor opens it on its tabs.
+  create(fields) {
+    if (!this.s || (this.s.status !== "new" && this.s.status !== "creating")) return;
+    const existing = this.s.choices ? this.s.choices.characters : [];
+    const why = nameProblem(fields.name, existing);
+    if (why) {
+      this.s.error = why;
+      this.changed();
+      return;
+    }
+    const name = fields.name.trim();
+    this.s.name = name;
+    this.s.status = "creating";
+    this.s.error = null;
+    this.s.problems = [];
+    const msg = { v: 1, type: "edit_save", name, config: newConfig(Object.assign({}, fields, { name })) };
+    if (fields.password) msg.password = fields.password;
+    this.send(msg);
+    this.changed();
+  }
+
+  /// A session's state with nothing loaded.
+  blank(name) {
+    return {
       name, rev: null, yaml: "", config: null, comments: false, passwordSet: false,
       password: "", dirty: false, status: "opening", problems: [], findings: [],
       checked: false, theirs: null, error: null, tab: "character", tabNote: null,
       // What the last change edited: the text ("yaml") or the forms ("config").
       source: "yaml", configStale: false, choices: null,
     };
+  }
+
+  /// Opens `name`'s file.
+  open(name) {
+    this.close();
+    this.s = this.blank(name);
     this.send({ v: 1, type: "edit_open", name });
     // The forms' pickers: classes, spells, monsters, items, routines, characters.
     this.send({ v: 1, type: "edit_choices", name });
@@ -261,6 +316,12 @@ class EditorSession {
         this.send({ v: 1, type: "edit_check", name: s.name, yaml: s.yaml });
         break;
       case "edit_checked": {
+        if (s.status === "creating") {
+          // The new file was refused for a problem: the form stays, saying why.
+          s.status = "new";
+          s.problems = (msg.problems || []).map((t) => ({ field: problemField(t), why: problemWhy(t), text: t }));
+          break;
+        }
         // A save refused comes back as a check of what was saved.
         if (s.status === "saving") {
           s.status = "ready";
@@ -285,6 +346,11 @@ class EditorSession {
         break;
       }
       case "edit_saved":
+        if (s.status === "creating") {
+          // Made: open it on its tabs.
+          this.open(s.name);
+          return true;
+        }
         s.rev = msg.rev;
         s.dirty = false;
         s.status = "saved";
@@ -304,7 +370,8 @@ class EditorSession {
         if (!String(msg.order || "").startsWith("edit_")) return false;
         if (!msg.ok) {
           s.error = msg.message;
-          s.status = s.rev == null ? "failed" : "ready";
+          if (s.status === "creating") s.status = "new";
+          else s.status = s.rev == null ? "failed" : "ready";
         }
         break;
       default:
@@ -318,5 +385,6 @@ class EditorSession {
 if (typeof module !== "undefined") {
   module.exports = {
     EditorSession, TABS, problemField, problemWhy, ruleView, ruleFrom, move, castable, unformed,
+    newConfig, nameProblem,
   };
 }

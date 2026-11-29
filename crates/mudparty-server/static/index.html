@@ -179,6 +179,7 @@
     <a href="#status" id="to-status">Status</a>
     <a href="#characters" id="to-characters">Characters</a>
   </nav>
+  <button id="new-character" onclick="newCharacter()">New character</button>
   <span id="link">connecting…</span>
   <span id="server" class="note"></span>
   <span id="result"></span>
@@ -580,6 +581,58 @@ const editor = new EditorSession({
   changed: () => drawEditor(),
 });
 
+// New character (#113, design §16.5): a name, a class, the account and its password, then
+// the editor's tabs on the new file.
+function newCharacter() {
+  editor.startNew();
+  if (!editorBox.open) editorBox.showModal();
+}
+
+/// The new-character form. Picking a character from silvermere's database (one with no file
+/// yet) fills its name and class.
+function drawNew(st) {
+  const ch = st.choices;
+  const keep = (k) => { const e = editorBox.querySelector(`[data-key="new.${k}"]`); return e ? e.value : ""; };
+  const v = { name: keep("name"), class: keep("class"), account: keep("account"), password: keep("password") };
+  const name = el("input", { "data-key": "new.name", list: "unfiled-names", value: v.name,
+    placeholder: "the character's first name", autocomplete: "off" });
+  const cls = el("select", { "data-key": "new.class" }, el("option", { value: "" }, "(none)"),
+    ...(ch ? ch.classes : []).map((k) => el("option", { value: k.name, selected: k.name === v.class }, k.name)));
+  const account = el("input", { "data-key": "new.account", value: v.account, placeholder: "the same as the name" });
+  const password = el("input", { "data-key": "new.password", type: "password", value: v.password,
+    autocomplete: "new-password", placeholder: "written to secrets.yaml" });
+  name.addEventListener("change", () => {
+    const u = ch && ch.unfiled.find((x) => x.name.toLowerCase() === name.value.trim().toLowerCase());
+    if (u && !cls.value) cls.value = u.class;
+  });
+  const go = () => editor.create({ name: name.value, class: cls.value, account: account.value, password: password.value });
+  const unfiled = ch ? ch.unfiled : [];
+  editorBox.replaceChildren(
+    el("div", { class: "sheet-head" },
+      el("span", { class: "name" }, "New character"),
+      el("span", { class: "note" }, "characters/<name>.yaml"),
+      el("button", { class: "close", onclick: closeEditor, "aria-label": "Close" }, "✕")),
+    el("div", { class: "sheet-body" },
+      el("div", { class: "note" }, "The character must already exist in the game: mudparty doesn't create characters."),
+      el("div", { class: "form" },
+        row(st, "Name", "name", name, unfiled.length ? el("span", { class: "note" },
+          `In the game with no file yet: ${unfiled.map((u) => `${u.name} (${u.class})`).join(", ")}`) : null),
+        row(st, "Class", "class", cls),
+        row(st, "Account", "login.account", account),
+        row(st, "Password", null, password),
+        datalist("unfiled-names", unfiled.map((u) => u.name))),
+      el("div", { class: "found" }, ...st.problems.filter((p) => !p.field).map((p) => el("div", { class: "problem" }, p.why))),
+      el("div", { class: "editor-foot" },
+        el("span", { class: "state " + (st.error ? "badge" : "note") },
+          st.error || (st.status === "creating" ? "making the file…" : "then the editor opens on it")),
+        el("button", { disabled: st.status === "creating", onclick: go }, "Create"))));
+  for (const k of ["name", "class", "account", "password"]) {
+    const e = editorBox.querySelector(`[data-key="new.${k}"]`);
+    if (e && k === "class" && v.class) e.value = v.class;
+  }
+  if (!v.name && st.status === "new") name.focus();
+}
+
 function openEditor(name) {
   editor.open(name);
   if (!editorBox.open) editorBox.showModal();
@@ -874,6 +927,7 @@ function formBody(st) {
 function drawEditor() {
   const st = editor.state();
   if (!st) { editorBox.replaceChildren(); return; }
+  if (st.status === "new" || st.status === "creating") { drawNew(st); return; }
   // The text box is kept across redraws, so typing keeps its caret and scroll.
   let mine = editorBox.querySelector("textarea.mine");
   if (!mine) {

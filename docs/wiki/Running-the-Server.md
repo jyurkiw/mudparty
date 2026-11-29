@@ -126,7 +126,7 @@ Moving to the **YAML tab** shows the forms' changes as YAML, and moving back rea
 - **Changed on disk meanwhile.** If the file changed since you opened it, the save is refused and both versions are shown side by side: **Load theirs** drops what you typed, and **Keep mine** saves over the file as it is now.
 - Closing with unsaved changes asks first.
 
-**New character** is coming ([#113](https://github.com/jyurkiw/mudparty/issues/113)).
+**New character**, in the page's header, makes a new file: the character's name (letters only, and it must already exist in the game: mudparty doesn't create characters), a class, the account (the name, if left empty) and its password (written to `secrets.yaml`). Characters in silvermere's database with no file yet are listed, and picking one fills its class; that list is only as fresh as silvermere's last save. **Create** writes `characters/<name>.yaml`, never `.yml`, and the editor opens on it. Its card appears at once, ready to log in.
 
 ### The sheet
 
