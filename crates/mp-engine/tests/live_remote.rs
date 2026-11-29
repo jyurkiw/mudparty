@@ -60,6 +60,7 @@ fn spec(game: SocketAddr, warn_denied: bool) -> SessionSpec {
             melee: Melee::Command(s("a")),
             spell_costs: Default::default(),
             monsters: vec![s("practice dummy")],
+            keepers: Vec::new(),
             leader_target_stale: Duration::from_secs(6),
             round: Duration::from_millis(200),
             by_level: vec![],

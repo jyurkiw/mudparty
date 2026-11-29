@@ -79,6 +79,9 @@ pub struct CombatSettings {
     pub spell_costs: HashMap<String, i32>,
     /// Monster names, from the game data.
     pub monsters: Vec<String>,
+    /// The monsters that keep a room: shopkeepers, guards and bosses, from the compiled
+    /// room files (#89). A `priority` glob never picks one unless it names it outright.
+    pub keepers: Vec<String>,
     /// How old the leader's target may be and still be assisted (design §5.3).
     pub leader_target_stale: Duration,
     /// A combat round: 5 s on a stock game (MudPlay GAME_MECHANICS "Combat round (5s)").
@@ -658,9 +661,12 @@ impl Combat {
         for rule in &self.set.targeting {
             let found = match rule {
                 Rule::KillOrder(true) => self.kill_order.as_deref().and_then(|k| self.here(k)),
-                Rule::Priority(globs) => globs
-                    .iter()
-                    .find_map(|g| self.roster.iter().find(|m| glob(g, m)).cloned()),
+                Rule::Priority(globs) => globs.iter().find_map(|g| {
+                    self.roster
+                        .iter()
+                        .find(|m| glob(g, m) && (!self.keeper(m) || g.eq_ignore_ascii_case(m)))
+                        .cloned()
+                }),
                 Rule::AssistLeader(true) => self
                     .leader_target
                     .as_ref()
@@ -674,6 +680,14 @@ impl Combat {
             }
         }
         None
+    }
+
+    /// A room's keeper (#89): a shopkeeper, guard or boss, by the room files.
+    fn keeper(&self, monster: &str) -> bool {
+        self.set
+            .keepers
+            .iter()
+            .any(|k| k.eq_ignore_ascii_case(monster))
     }
 
     /// MP covers the spell's cost and the rule's `min_mp`; a share of the maximum needs the

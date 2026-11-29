@@ -148,12 +148,45 @@ fn fight_back_alone_is_a_note() {
     assert_has(&found, Level::Note, "combat.targeting", "fight_back");
 }
 
+/// A bot that fights anything and shops in town (#89).
+const SHOPS_AND_FIGHTS_ALL: &str = "combat:
+  targeting:
+    - priority: [\"*\"]
+  melee: a
+rest:
+  start_when_any: { hp: 50% }
+gear:
+  - { item: club, use: wield }
+routine:
+  do:
+    - gear
+    - camp: { at: 1/2150 }
+";
+
 #[test]
-fn attacking_everything_on_a_bot_that_shops_is_a_warning() {
-    let found = findings(&braven(
-        "combat:\n  targeting:\n    - priority: [\"*\"]\n  melee: a\nrest:\n  start_when_any: { hp: 50% }\ngear:\n  - { item: club, use: wield }\nroutine:\n  do:\n    - gear\n    - camp: { at: 1/2150 }\n",
-    ));
-    assert_has(&found, Level::Warning, "combat.targeting", "shopkeepers");
+fn attacking_everything_is_fine_once_the_room_files_name_the_keepers() {
+    // The compiled room files say who keeps each shop, and a glob leaves them alone.
+    let found = findings(&braven(SHOPS_AND_FIGHTS_ALL));
+    assert!(
+        !has(&found, Level::Warning, "combat.targeting", "shopkeepers"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn attacking_everything_with_no_room_files_is_a_warning() {
+    let dir = root(
+        SECRETS,
+        &[("characters/Braven.yaml", &braven(SHOPS_AND_FIGHTS_ALL))],
+    );
+    fs::remove_dir_all(dir.path().join("places")).unwrap();
+    let c = check(dir.path(), &dir.path().join("characters/Braven.yaml"), None).unwrap();
+    assert_has(
+        &c.findings,
+        Level::Warning,
+        "combat.targeting",
+        "places compile",
+    );
 }
 
 #[test]

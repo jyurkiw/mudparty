@@ -43,6 +43,7 @@ fn settings() -> CombatSettings {
             s("kobold"),
             s("giant rat"),
         ],
+        keepers: Vec::new(),
         leader_target_stale: Duration::from_secs(6),
         round: Duration::from_secs(5),
         by_level: vec![],
@@ -729,4 +730,38 @@ fn an_off_once_its_attack_is_answered_ends_the_attack() {
     f.msg(Msg::CombatEngaged).prompt(80);
     f.wait(1).msg(Msg::CombatOff).prompt(80);
     assert_eq!(f.take_sent(), ["a giant rat", "a giant rat"]);
+}
+
+// A room's keeper (#89): a shopkeeper or guard is a monster to the game, but a `priority`
+// glob never picks one unless it names it outright.
+fn shopper(globs: &[&str]) -> CombatSettings {
+    let mut set = hunter(globs);
+    set.monsters.push(s("Nathaniel"));
+    set.keepers = vec![s("Nathaniel")];
+    set
+}
+
+#[test]
+fn a_glob_never_picks_a_room_s_keeper() {
+    let mut f = Fight::new(shopper(&["*"]));
+    f.here("Nathaniel").prompt(80);
+    assert!(
+        f.take_sent().is_empty(),
+        "the weapons shop's keeper isn't fought"
+    );
+    assert_eq!(f.combat.target(), None);
+    // Something else that comes in is.
+    f.msg(Msg::MonsterArrivesDir {
+        mon: s("giant rat"),
+        dir: s("east"),
+    })
+    .prompt(80);
+    assert_eq!(f.take_sent(), ["lbol giant rat"]);
+}
+
+#[test]
+fn a_keeper_named_outright_is_fought() {
+    let mut f = Fight::new(shopper(&["nathaniel"]));
+    f.here("Nathaniel").prompt(80);
+    assert_eq!(f.take_sent(), ["lbol Nathaniel"]);
 }

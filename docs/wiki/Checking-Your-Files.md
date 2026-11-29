@@ -94,7 +94,7 @@ note: characters/Braven.yaml: remote.allow: Artemis, the leader, isn't on it, so
 | `combat.tiers`, `room_tiers`, `by_level` | a spell that isn't the class's kind of magic, or is beyond how far the class goes in it (from the game data's classes and spells) | warning |
 | `combat.by_level[n]` | a spell learnt at a level after the block ends | warning |
 | `combat.targeting` | `fight_back` as the only rule that starts a fight by itself: it rarely fires yet | note |
-| `combat.targeting` | `priority: ["*"]` with a `gear` or `train` rule in the routine: it attacks shopkeepers and trainers | warning |
+| `combat.targeting` | `priority: ["*"]` with a `gear` or `train` rule in the routine, and no compiled room files to say who keeps the shops: it would attack shopkeepers and trainers | warning |
 | `login.account` | no password for the account in `secrets.yaml` | error |
 | `login` | a login on the main character, which logs in through MudPlay | note |
 | `statline` | missing any of `%h %H %m %M`: HP and MP can't be read, so resting and percentages don't work | warning |

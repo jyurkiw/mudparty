@@ -437,9 +437,10 @@ gear:                        # what it carries, kept by the routine's gear rule
   - { item: torch, use: light }                          # lit, to see in a dark room
 ```
 
-A bot that walks through town shouldn't have `priority: ["*"]`: shopkeepers are monsters
-too, and it would attack them as it shops (#89). Name the monsters it should fight
-instead. A monster walking in (`A angry giant rat creeps into the room from nowhere.`) is
+`priority: ["*"]` fights anything except a room's keeper: the shopkeepers, guards and bosses
+the compiled room files name (`places compile`), which a glob never picks unless it names
+one outright (#89). Without compiled room files it would attack them as it shops, and
+`check` warns. A monster walking in (`A angry giant rat creeps into the room from nowhere.`) is
 seen, and so is any monster the leader attacks. `fight_back` answers only a monster's
 `moves to attack you!` line for now, since most attacks print the monster's own words
 (#85).

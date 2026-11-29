@@ -81,6 +81,9 @@ pub struct Facts<'a> {
     pub main_character: Option<&'a str>,
     /// The character's routine, when it has one and it reads.
     pub routine: Option<&'a Routine>,
+    /// The compiled room files say who keeps the shops (#89), so a `priority` glob leaves
+    /// them alone.
+    pub keepers_known: bool,
 }
 
 /// The finding for a file in `characters/` or `routines/` that the server doesn't read
@@ -244,11 +247,11 @@ fn combat(out: &mut Out, c: &CharacterConfig, facts: &Facts) {
             .iter()
             .any(|x| matches!(x, RuleSpec::Gear(_) | RuleSpec::Train(_)))
     });
-    if everything && errands {
+    if everything && errands && !facts.keepers_known {
         out.add(
             Level::Warning,
             "combat.targeting",
-            "priority [\"*\"] attacks shopkeepers and trainers on the routine's errands in town (#89): name the monsters instead",
+            "priority [\"*\"] would attack shopkeepers and trainers on the routine's errands in town: no compiled room files say who keeps them (#89); run places compile, or name the monsters",
         );
     }
 }

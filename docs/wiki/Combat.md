@@ -49,7 +49,7 @@ What the engine knows of the room:
 
 **Two cautions**:
 - **`fight_back` rarely fires yet.** It answers only `<monster> moves to attack you!`. Most attacks print the monster's own words (`The kobold thief stabs you for 4 damage!`), which aren't read yet ([#85](https://github.com/jyurkiw/mudparty/issues/85)). To fight what comes, name the monsters in `priority`.
-- **Don't use `priority: ["*"]` on a bot that goes into town.** Shopkeepers are monsters too, and it would attack them as it shops ([#89](https://github.com/jyurkiw/mudparty/issues/89)).
+- **A glob never picks a room's keeper.** Shopkeepers, guards and bosses are monsters to the game. The compiled room files (`places compile`) say who keeps each room, and a `priority` glob, `"*"` included, leaves them alone unless it names one outright (`priority: [nathaniel]`). `kill_order`, `assist_leader` and `fight_back` still take one, so a keeper that attacks is fought back. Without compiled room files nobody is known as a keeper, and `check` warns about `"*"` on a bot that shops ([#89](https://github.com/jyurkiw/mudparty/issues/89)).
 
 ## Spells by level
 
