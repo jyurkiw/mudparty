@@ -7,7 +7,7 @@ use mp_config::{Automation, CharacterConfig, PartyRole};
 
 use crate::findings::Finding;
 use crate::history::Position;
-use mp_engine::{AutoState, Inventory, Offline, Report, SessionState, SheetPart, Status};
+use mp_engine::{AutoState, Inventory, Offline, Purchase, Report, SessionState, SheetPart, Status};
 use mp_parse::{Rest, Vitals};
 use serde::Serialize;
 
@@ -102,6 +102,8 @@ pub struct CardSheet {
     pub exp: Option<CardExp>,
     /// What its last bankbook showed on deposit, in copper (#99).
     pub banked: Option<u64>,
+    /// What it holds as the party's banker for members not in the room (#100).
+    pub held: Vec<Purchase>,
 }
 
 /// Experience, as the XP bar shows it.
@@ -360,7 +362,8 @@ impl Card {
             Report::Note(note) => self.event(note.clone()),
             Report::Banked(c) => self.sheet.banked = Some(*c),
             // The server acts on it; nothing on the card.
-            Report::BankAsked => {}
+            Report::BankAsked | Report::ShopAsked | Report::Handed { .. } => {}
+            Report::Held(held) => self.sheet.held = held.clone(),
             Report::ConfigWaiting { rev } => {
                 self.event(format!(
                     "config {} waits for a safe point",

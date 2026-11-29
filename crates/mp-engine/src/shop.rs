@@ -133,6 +133,11 @@ impl Equipper {
         self.state.clone()
     }
 
+    /// The item it buys or puts on.
+    pub fn item(&self) -> &str {
+        &self.item
+    }
+
     pub fn done(&self) -> bool {
         matches!(self.state, EquipState::Done | EquipState::Failed(_))
     }

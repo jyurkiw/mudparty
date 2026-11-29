@@ -2551,7 +2551,17 @@ Selling loot by itself waits for a rule saying what to keep.
    files) with money to put in, or on `Order::BankRun` (the panel's button) or `@bank`
    (`Report::BankAsked`). Not yet: a banker played in MudPlay, and withdrawing for the
    members' wants, which waits for shopping (#100).
-5. Shopping by the banker, and selling (#100).
+5. Shopping by the banker, and selling (#100). *As built, the buying:* `mp-engine`
+   `shopping.rs` (`Shopper`): `list` read into prices in copper, the wants this shop
+   sells bought cheapest first, each given to its owner when seen in the room, otherwise
+   held (`Report::Held`) with a look every 20s. A give or the banker's own item is
+   `Report::Handed`; the server has the owner put it on (`Command::PutOn`, the gear
+   errand's `Equipper` without the buy). The server works out the wants (`wants_here`:
+   `gear:` items the shop sells that the inventory sheet doesn't show) and sends them as
+   `Command::Shop` when the banker comes into the shop or a member's sheet arrives while
+   it's there, each want once a visit (`shop_asked`); `Order::Shop` and `@shop` too. Not
+   yet: selling, a banker played in MudPlay, and a routine's `gear` rule asking the banker
+   in place of buying for itself.
 6. The sheet's item actions (#101).
 
 They're web interface work, in 1.1 with #95's. Picking up coins is #102 (Later).

@@ -310,6 +310,8 @@ fn invite_invites_the_sender_unless_the_bot_follows_someone() {
 fn bank_asks_for_a_bank_run() {
     // The server knows who banks: the session passes the ask on (#99).
     assert_eq!(run(tele("Raijin", "@bank")), vec![Effect::Bank]);
+    // And `@shop` (#100) the same way.
+    assert_eq!(run(tele("Raijin", "@shop")), vec![Effect::Shop]);
 }
 
 #[test]

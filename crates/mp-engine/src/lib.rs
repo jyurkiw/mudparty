@@ -15,6 +15,7 @@ mod routine;
 mod session;
 mod sheet;
 mod shop;
+mod shopping;
 mod walk;
 
 pub use bank::{BankRun, BankSettings};
@@ -43,4 +44,5 @@ pub use sheet::{
     Status,
 };
 pub use shop::{Carried, EquipState, Equipper, InventoryReader, parse_carried};
+pub use shopping::{Purchase, ShopSettings, Shopper};
 pub use walk::{RouteRules, WalkState, WalkStep, Walker};

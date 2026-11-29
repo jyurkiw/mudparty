@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use mp_config::{Amount, Automation};
+use mp_config::{Amount, Automation, GearUse};
 use mp_log::{CharacterLogs, Header, Source, StreamRolls, SystemClock};
 use mp_parse::{Event, Item, Reader, Statline, Vitals};
 use mp_telnet::ClientCodec;
@@ -41,6 +41,7 @@ use crate::rest::{RestSettings, Rester};
 use crate::routine::{Goal, Routine, RoutinePart, RoutineSettings, Seen, TrainEnd};
 use crate::sheet::{Experience, SheetPart, SheetReader};
 use crate::shop::{EquipState, Equipper, InventoryReader};
+use crate::shopping::{Purchase, ShopSettings, Shopper};
 use crate::walk::{RouteRules, WalkState, Walker};
 
 /// How long a walk's line may go unanswered before the walker asks where it is again.
@@ -256,6 +257,11 @@ pub enum Command {
     /// A bank run (#99): the banker, in a bank, deposits all above `keeps` copper, round
     /// after round while the members give, then reads its bankbook.
     BankRun { keeps: u64 },
+    /// Shopping (#100): the banker, in a shop, buys these, cheapest first, and gives each
+    /// to its owner.
+    Shop { wants: Vec<Purchase> },
+    /// Put on an item carried (#100): one the banker just gave it.
+    PutOn { item: String, how: GearUse },
     /// Attack this monster first, until it dies (`@kill`, the web page's kill box).
     Kill { target: String },
     /// An order from the web page, carried out as the @ command that does the same
@@ -336,6 +342,15 @@ pub enum Report {
     Banked(u64),
     /// `@bank` (#99): a bank run asked for; the server starts it if this is the banker.
     BankAsked,
+    /// `@shop` (#100): shopping asked for; the server starts it if this is the banker.
+    ShopAsked,
+    /// The banker gave `item` to `owner`, or bought its own (#100): the owner puts it on.
+    Handed {
+        owner: String,
+        item: String,
+    },
+    /// What the banker has bought and holds for members not in the room (#100).
+    Held(Vec<Purchase>),
     /// A line the session sent to the game (never a password).
     Sent(String),
     /// Where joining the leader's party stands.
@@ -843,6 +858,7 @@ impl Runner {
             }
             Effect::Ok(who) => self.auto.held_by.retain(|h| !h.eq_ignore_ascii_case(&who)),
             Effect::Bank => self.report(Report::BankAsked),
+            Effect::Shop => self.report(Report::ShopAsked),
             Effect::Join(leader) => {
                 let retry = self
                     .spec
@@ -1414,6 +1430,15 @@ impl Runner {
             quiet: BANK_QUIET,
             retry: GEAR_WAIT,
         });
+        // The banker's shopping (#100), and items handed to this member to put on.
+        let mut shopper = Shopper::new(ShopSettings {
+            name: self.spec.name.clone(),
+            retry: GEAR_WAIT,
+            look_every: GIVE_LOOK,
+        });
+        let mut held_told: Vec<Purchase> = Vec::new();
+        let mut put_on: VecDeque<Equipper> = VecDeque::new();
+        let mut putting: Option<(Equipper, String)> = None;
         // A changed file waiting for a safe point (#94), and the file's switches before it.
         let mut pending: Option<(Box<LiveConfig>, Automation)> = None;
         let mut party = self.spec.party.clone().map(PartyJoin::new);
@@ -1730,6 +1755,25 @@ impl Runner {
                             if let Some(c) = bank.balance().filter(|c| Some(*c) != was) {
                                 self.report(Report::Banked(c));
                             }
+                            for note in shopper.on_item(&t.item, Instant::now()) {
+                                self.decision("shop", json!({"note": note}));
+                                self.report(Report::Note(note));
+                            }
+                            for p in shopper.take_handed() {
+                                self.report(Report::Handed {
+                                    owner: p.owner,
+                                    item: p.item,
+                                });
+                            }
+                            if shopper.held() != held_told {
+                                held_told = shopper.held();
+                                self.report(Report::Held(held_told.clone()));
+                            }
+                            if let Some((e, _)) = putting.as_mut() {
+                                for line in e.on_item(&t.item, Instant::now()) {
+                                    pacer.push(line);
+                                }
+                            }
                         }
                         self.watch_states(&party, &rester, &combat, &mut seen);
                     }
@@ -1867,6 +1911,15 @@ impl Runner {
                     Some(Command::BankRun { keeps }) => {
                         self.decision("bank_run", json!({"keeps": keeps, "running": bank.running()}));
                         bank.start(keeps, Instant::now());
+                    }
+                    Some(Command::Shop { wants }) => {
+                        let items: Vec<String> = wants.iter().map(|w| format!("{} for {}", w.item, w.owner)).collect();
+                        self.decision("shop", json!({"wants": items, "shopping": shopper.shopping()}));
+                        shopper.start(wants, Instant::now());
+                    }
+                    Some(Command::PutOn { item, how }) => {
+                        self.decision("put_on", json!({"item": item}));
+                        put_on.push_back(Equipper::new(&item, how, false, GEAR_WAIT));
                     }
                     Some(Command::Ally { name, hp }) => {
                         self.ally(&name, hp);
@@ -2038,6 +2091,39 @@ impl Runner {
                             self.decision("bank", json!({"command": line}));
                             pacer.push(line);
                         }
+                        // Shopping (#100), as calm as the giving.
+                        if let Some(line) = shopper.next(now, calm) {
+                            if !line.is_empty() {
+                                self.decision("shop", json!({"command": line}));
+                            }
+                            pacer.push(line);
+                        }
+                        // Gear handed to it, put on one at a time.
+                        if calm
+                            && putting.is_none()
+                            && let Some(mut e) = put_on.pop_front()
+                        {
+                            let item = e.item().to_owned();
+                            for line in e.start(now) {
+                                pacer.push(line);
+                            }
+                            putting = Some((e, item));
+                        }
+                        if let Some((e, item)) = putting.as_mut() {
+                            for line in e.on_tick(now) {
+                                pacer.push(line);
+                            }
+                            if e.done() {
+                                let note = match e.state() {
+                                    EquipState::Failed(why) => format!("didn't put on {item}: {why}"),
+                                    _ => format!("put on {item}"),
+                                };
+                                self.report(Report::Note(note));
+                                putting = None;
+                                // The sheet shows it in use.
+                                sheet_due = true;
+                            }
+                        }
                         let ended = self.watch_walk(&mut walker, &mut walk_seen);
                         if let Some(run) = running.as_mut().filter(|_| seat.is_none() && !unattended) {
                             self.feed_gear(run, None, &mut pacer, now);
@@ -2173,6 +2259,9 @@ async fn run_from(
                         }
                         // No link: a run starts again when the banker next enters a bank.
                         Some(Command::BankRun { .. }) => {}
+                        // No link: shopping starts again in the next shop; the item stays
+                        // carried, for the gear errand or a hand to put on.
+                        Some(Command::Shop { .. } | Command::PutOn { .. }) => {}
                         // No link: the next one is built from the new file.
                         Some(Command::Apply(live)) => {
                             r.take_spec(&live);
