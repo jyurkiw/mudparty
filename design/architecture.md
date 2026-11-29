@@ -1740,6 +1740,17 @@ the page the place to set characters up:
 - a validator that catches traps as well as bad YAML, its findings on each card (#93);
 - reloading an edited file into a running bot without a logoff (#94).
 
+**The 1.1 goal test** (`mudparty-server` `tests/goal_1_1.rs`, 2026-11-28) does it all through
+the page's feed on the stock world, with no character file written by hand: New character
+makes two bots and their passwords; one's targeting with no melee shows as a warning on
+its card, and the editor fixes it (its check says so before the save); both log in from
+the page; one's combat is changed in the editor and reloaded, and it goes for the arena's
+dummy with no logoff (one `bot_start` each). The pieces: the validator (#93, PR #139),
+live reload (#94, PR #142), and the editor: its YAML tab (#111), form tabs (#112) and New
+character (#113). The bugs #104 (resting shown as idle) and #96 (a full HP bar for an
+unknown maximum) were fixed alongside. Still to do by hand: the loop on the user's own
+server.
+
 **1.2** is what the user is really after: **one bot controlling several characters in
 concert**, the party director (#59). A director in the server sets goals for each
 character, and the characters' engines keep their reflexes. It brings a
