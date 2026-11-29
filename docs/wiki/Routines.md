@@ -163,7 +163,7 @@ Or with a `when`, to loop only while it holds:
 | `delay` | `0s` | How long to stay before going on. |
 | `no_rest` | `false` | A room too dangerous to sit in: no `rest` rule takes over while the bot is in it, so it moves on first. |
 
-At each waypoint the bot fights what's there, with the character's [combat](Combat) rules, and goes on once the fight is over, the command is sent and the delay has passed. A waypoint counts as visited when the bot gets there. So when a rule above takes over, a rest say, the loop goes on afterwards from the next waypoint. A loop with no `when` always applies, so, like a camp, it ends the list. The card says `looping: to waypoint 2 of 3`, and the map numbers the waypoints `w1`, `w2`, … in the bot's colour.
+At each waypoint the bot fights what's there, with the character's [combat](Combat) rules, and goes on once the fight is over, the command is sent and the delay has passed. A waypoint counts as visited when the bot gets there. So when a rule above takes over, a rest say, the loop goes on afterwards from the next waypoint. A loop with no `when` always applies, so, like a camp, it ends the list. The card says `looping: to waypoint 2 of 3`, and the map numbers the waypoints `w1`, `w2`, … in the bot's colour. You can also build a loop by clicking rooms on the page's map ([Running the Server](Running-the-Server#map)), which saves it as a routine file.
 
 ### `circuit`
 

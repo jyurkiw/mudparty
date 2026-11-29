@@ -164,8 +164,13 @@ For a character you play in MudPlay, help, looks and actions are typed into your
   - **Save as Go To…**: asks for a name, then adds it to the area's local places file (`places/<area>.local.yaml`) as an alias, for walks and routines.
   - **Avoid this room** (or **Stop avoiding this room**): adds it to the local file's `avoid:` list, which every walk keeps out of. The room is crossed out.
 - **Go to…** lists the saved places and your recent destinations. Choosing one sets it as the destination.
+- **Build a routine** opens a panel for making a routine on the map:
+  - Click rooms to add them as a [loop](Routines#loop)'s waypoints, in order. The map draws each leg as it would be walked, numbered `W1`, `W2`, …
+  - In the panel, give each waypoint a command, a wait and *no rest*, and move or remove it with ↑ ↓ ✕.
+  - Right-click a room to **Add to the circuit (a lair)**, which goes in a circuit above the loop (`L`), or to **Rest here** below an HP share you set (`R`), which goes above both.
+  - **Save as a routine** writes `routines/<name>.yaml`, with every room named in full (`newhaven:weapons-shop`), and asks before writing over a routine of the same name. Name it as a character's `routine:` to run it. The file is yours to edit by hand afterwards.
 
-The page asks for `GET /map?from=1/2150&radius=12` (the rooms laid out on a grid), `GET /rooms?q=cavern` (a search) and `GET /room?key=1/2156` (one room's details) `GET /overlays` (lair clocks, each running bot's circuit, camp, rest and avoided rooms, and the local files' avoided rooms), `GET /route?from=&to=` (a walk's rooms) and `GET /places` (the saved names), all as JSON, and takes `POST /place` to save or avoid a room, which other tools can use too.
+The page asks for `GET /map?from=1/2150&radius=12` (the rooms laid out on a grid), `GET /rooms?q=cavern` (a search) and `GET /room?key=1/2156` (one room's details) `GET /overlays` (lair clocks, each running bot's circuit, camp, rest and avoided rooms, and the local files' avoided rooms), `GET /route?from=&to=` (a walk's rooms) and `GET /places` (the saved names), all as JSON, and takes `POST /place` to save or avoid a room and `POST /routine` to save a routine built on the map, which other tools can use too.
 
 ### History
 

@@ -156,6 +156,18 @@
                  overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px;
                  padding: 10px 12px; font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
   #map-details[hidden] { display: none; }
+  #map-build { position: absolute; top: 10px; left: 10px; width: min(380px, 48%); max-height: calc(100% - 20px);
+               overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+               padding: 10px 12px; font-size: 13px; display: flex; flex-direction: column; gap: 8px; z-index: 4; }
+  #map-build[hidden] { display: none; }
+  #map-build .wp { display: grid; grid-template-columns: 26px 1fr auto; gap: 4px 6px; align-items: center;
+                   border-top: 1px dashed var(--line); padding-top: 6px; }
+  #map-build .wp .opts { grid-column: 2 / -1; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  #map-build .wp input[type=text] { width: 110px; }
+  #map-build .wp input[type=number] { width: 52px; }
+  #map-build .label { color: var(--dim); font-size: 11px; text-transform: uppercase; }
+  #map-svg .build { stroke: #e8c84a; stroke-width: 2.5; stroke-dasharray: 6 4; fill: none; opacity: .9; }
+  #map-svg .buildmark { fill: #e8c84a; font: bold 10px sans-serif; text-anchor: middle; pointer-events: none; }
   #map-details .head { display: flex; gap: 8px; align-items: baseline; font-weight: 600; }
   #map-details .head button { margin-left: auto; }
   #map-details .label { color: var(--dim); font-size: 11px; text-transform: uppercase; }
@@ -257,6 +269,7 @@
     <button id="map-center">Center on player</button>
     <span class="map-menu"><button id="map-overlays-btn">Overlays ▾</button><div id="map-overlays" hidden></div></span>
     <span class="map-menu"><button id="map-legend-btn">Legend</button><div id="map-legend" hidden></div></span>
+    <button id="map-build-btn" title="Click rooms to make a loop; save it as a routine">Build a routine</button>
     <span id="map-dest" class="note"></span>
     <span class="map-menu"><select id="map-goto" title="Saved places and recent destinations"></select></span>
     <span class="map-find"><input id="map-search" placeholder="Find a room: name or 1/2150" autocomplete="off">
@@ -266,6 +279,7 @@
   <div class="map-area">
     <svg id="map-svg" xmlns="http://www.w3.org/2000/svg"></svg>
     <aside id="map-details" hidden></aside>
+    <aside id="map-build" hidden></aside>
     <div id="map-menu" hidden></div>
   </div>
 </main>
@@ -1689,7 +1703,9 @@ function drawMap(msg) {
       const [x, y] = P(at.x, at.y);
       const off = (i % 3 - 1) * 5;
       markers.push(svg("g", { class: "who" },
-        svg("circle", { cx: x + off, cy: y - off, r: Math.max(5, 7 * Math.min(z, 1.5)), fill: colour },
+        // The room's key on the marker: a click on a character acts on its room.
+        svg("circle", { cx: x + off, cy: y - off, r: Math.max(5, 7 * Math.min(z, 1.5)), fill: colour,
+                        "data-key": MapLogic.keyText(at.key) },
           svg("title", {}, `${m.name}${m.walk ? ` · ${m.walk}` : ""}`)),
         svg("text", { x: x + off, y: y - off + 3.5 }, m.name[0])));
     }
@@ -1702,8 +1718,28 @@ function drawMap(msg) {
     if (pts.length > 1) preview.push(svg("polyline", { points: pts.join(" "), class: "preview" }));
   }
   drawDest(followed);
+  // A routine being built (#71): each leg as it would be walked, the waypoints numbered.
+  const build = [];
+  if (mapState.build) {
+    for (const [a, b] of MapLogic.legs(mapState.build)) {
+      const rooms = buildLegs.get(`${MapLogic.keyText(a)}>${MapLogic.keyText(b)}`);
+      if (!rooms) continue;
+      const pts = [a, ...rooms].map((k) => by.get(MapLogic.keyText(k)))
+        .filter((c) => c && c.level === mapState.level).map((c) => P(c.x, c.y).join(","));
+      if (pts.length > 1) build.push(svg("polyline", { points: pts.join(" "), class: "build" }));
+    }
+    const mark = (k, text, dy) => {
+      const c = by.get(MapLogic.keyText(k));
+      if (!c || c.level !== mapState.level) return;
+      const [x, y] = P(c.x, c.y);
+      build.push(svg("text", { x: x - size / 2 - 8, y: y + dy, class: "buildmark" }, text));
+    };
+    mapState.build.waypoints.forEach((w, i) => mark(w.key, `W${i + 1}`, -4));
+    mapState.build.lairs.forEach((k) => mark(k, "L", 8));
+    if (mapState.build.rest) mark(mapState.build.rest.key, "R", 8);
+  }
   mapSvg.replaceChildren(svg("g", {}, ...lines), svg("g", {}, ...rooms), svg("g", {}, ...preview),
-                         svg("g", {}, ...routes), svg("g", {}, ...markers));
+                         svg("g", {}, ...build), svg("g", {}, ...routes), svg("g", {}, ...markers));
 }
 
 // The Overlays menu and the Legend (#70).
@@ -1774,7 +1810,9 @@ for (const end of ["pointerup", "pointercancel"]) {
     const p = mapState.press;
     mapState.press = null;
     if (end === "pointerup" && p && p.key && MapLogic.isClick(p, { x: e.clientX, y: e.clientY })) {
-      openDetails(p.key.split("/").map(Number));
+      const key = p.key.split("/").map(Number);
+      if (mapState.build) buildChange(MapLogic.addWaypoint(mapState.build, key));
+      else openDetails(key);
     }
   });
 }
@@ -1929,13 +1967,106 @@ mapSvg.addEventListener("contextmenu", (e) => {
     },
     details: () => openDetails(key),
   };
-  menu.replaceChildren(el("div", { class: "title" }, cell && cell.name ? cell.name : k),
+  const building = mapState.build ? [
+    el("button", { onclick: () => { closeMenu(); buildChange(MapLogic.addWaypoint(mapState.build, key)); } },
+      "Add as waypoint"),
+    el("button", { onclick: () => { closeMenu(); buildChange(MapLogic.toggleLair(mapState.build, key)); } },
+      mapState.build.lairs.some((l) => MapLogic.keyText(l) === k) ? "Take out of the circuit" : "Add to the circuit (a lair)"),
+    el("button", { onclick: () => { closeMenu(); buildChange({ ...mapState.build, rest: { key, hp_below: 50 } }); } },
+      "Rest here"),
+  ] : [];
+  menu.replaceChildren(el("div", { class: "title" }, cell && cell.name ? cell.name : k), ...building,
     ...MapLogic.menuItems(cell || { key }, { follow: mapState.follow, avoided }).map((i) =>
       el("button", { onclick: () => { closeMenu(); act[i.id](); } }, i.label)));
   const area = mapSvg.parentElement.getBoundingClientRect();
   menu.style.left = `${e.clientX - area.left}px`;
   menu.style.top = `${e.clientY - area.top}px`;
   menu.hidden = false;
+});
+
+// ---- Building a routine (#71) ---------------------------------------------------------------
+// Each leg's rooms, by `from>to`, from GET /route.
+const buildLegs = new Map();
+
+function roomName(key) {
+  const c = mapState.layout && MapLogic.byKey(mapState.layout).get(MapLogic.keyText(key));
+  return c && c.name ? c.name : MapLogic.keyText(key);
+}
+
+function buildChange(b) {
+  mapState.build = b;
+  for (const [a, z] of MapLogic.legs(b)) {
+    const id = `${MapLogic.keyText(a)}>${MapLogic.keyText(z)}`;
+    if (buildLegs.has(id)) continue;
+    buildLegs.set(id, null);
+    fetch(`/route?from=${MapLogic.keyText(a)}&to=${MapLogic.keyText(z)}`).then((r) => r.json()).then((j) => {
+      buildLegs.set(id, j.rooms || []);
+      if (lastMsg) drawMap(lastMsg);
+    });
+  }
+  drawBuild();
+  if (lastMsg) drawMap(lastMsg);
+}
+
+function drawBuild() {
+  const box = document.getElementById("map-build");
+  const b = mapState.build;
+  if (!b) { box.hidden = true; return; }
+  box.hidden = false;
+  const field = (attrs, value, set) => {
+    const i = el("input", { ...attrs, value });
+    i.addEventListener("change", () => set(i));
+    return i;
+  };
+  const rows = b.waypoints.map((w, i) => {
+    const upd = (f) => { const nb = { ...b, waypoints: b.waypoints.map((x, k) => (k === i ? { ...x, ...f } : x)) }; buildChange(nb); };
+    const nr = el("input", { type: "checkbox", checked: w.no_rest });
+    nr.addEventListener("change", () => upd({ no_rest: nr.checked }));
+    return el("div", { class: "wp" },
+      el("b", {}, `W${i + 1}`), el("span", {}, roomName(w.key)),
+      el("span", {},
+        el("button", { title: "Earlier", onclick: () => buildChange(MapLogic.moveWaypoint(b, i, -1)) }, "↑"),
+        el("button", { title: "Later", onclick: () => buildChange(MapLogic.moveWaypoint(b, i, 1)) }, "↓"),
+        el("button", { title: "Take it out", onclick: () => buildChange(MapLogic.dropWaypoint(b, i)) }, "✕")),
+      el("span", { class: "opts" },
+        "command", field({ type: "text", placeholder: "search" }, w.command || "", (x) => upd({ command: x.value })),
+        "wait", field({ type: "number", min: 0 }, String(w.delay || 0), (x) => upd({ delay: Number(x.value) || 0 })), "s",
+        el("label", {}, nr, "no rest")));
+  });
+  const name = field({ type: "text", placeholder: "routine-name" }, b.name, (x) => { mapState.build = { ...b, name: x.value.trim() }; });
+  const restRow = b.rest ? el("div", {}, `Rests at ${roomName(b.rest.key)} below `,
+    field({ type: "number", min: 1, max: 100, style: "width:52px" }, String(b.rest.hp_below),
+      (x) => buildChange({ ...b, rest: { ...b.rest, hp_below: Number(x.value) || 50 } })), "% HP ",
+    el("button", { onclick: () => buildChange({ ...b, rest: null }) }, "✕")) : el("div", { class: "note" }, "No rest: right-click a room, Rest here.");
+  box.replaceChildren(
+    el("div", { class: "head" }, el("b", {}, "Build a routine"), " ",
+      el("button", { onclick: () => { mapState.build = null; drawBuild(); if (lastMsg) drawMap(lastMsg); } }, "Cancel")),
+    el("div", { class: "note" }, "Click rooms to add them as the loop's waypoints, in order. Right-click a room to add a lair to a circuit above the loop, or to rest there."),
+    el("div", {}, el("div", { class: "label" }, "name"), name),
+    el("div", { class: "label" }, `loop: ${b.waypoints.length} waypoint${b.waypoints.length === 1 ? "" : "s"}`),
+    ...rows,
+    el("div", { class: "label" }, "circuit"),
+    b.lairs.length ? el("div", {}, ...b.lairs.map((k) => el("span", {}, roomName(k), " ",
+      el("button", { onclick: () => buildChange(MapLogic.toggleLair(b, k)) }, "✕"), " ")))
+      : el("div", { class: "note" }, "No lairs."),
+    el("div", { class: "label" }, "rest"), restRow,
+    el("div", {}, el("button", { disabled: !b.waypoints.length, onclick: () => saveBuild(false) }, "Save as a routine")));
+}
+
+function saveBuild(overwrite) {
+  const body = MapLogic.buildBody(mapState.build, overwrite);
+  fetch("/routine", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .then((r) => r.json()).then((j) => {
+      if (!j.ok && /already exists/.test(j.message) && confirm(`${j.message}. Write over it?`)) {
+        saveBuild(true);
+        return;
+      }
+      mapResult(j.message, j.ok);
+    });
+}
+
+document.getElementById("map-build-btn").addEventListener("click", () => {
+  if (!mapState.build) buildChange(MapLogic.newBuild());
 });
 
 function findRoom(key) {

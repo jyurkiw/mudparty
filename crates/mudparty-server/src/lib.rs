@@ -127,6 +127,47 @@ pub struct TextLine {
     pub text: String,
 }
 
+/// A routine built on the map (#71): a loop of `waypoints`, a circuit of `lairs` above it
+/// when there are any, and a rest above both when `rest` is given; saved as
+/// `routines/<name>.yaml`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct BuiltRoutine {
+    pub name: String,
+    pub waypoints: Vec<BuiltWaypoint>,
+    #[serde(default)]
+    pub lairs: Vec<(u32, u32)>,
+    #[serde(default)]
+    pub rest: Option<BuiltRest>,
+    /// Write over a routine of that name already there.
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
+/// One waypoint of a routine built on the map.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct BuiltWaypoint {
+    pub key: (u32, u32),
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default, deserialize_with = "secs")]
+    pub delay: Duration,
+    #[serde(default)]
+    pub no_rest: bool,
+}
+
+/// Where a routine built on the map rests, and below what share of HP.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct BuiltRest {
+    pub key: (u32, u32),
+    pub hp_below: u32,
+}
+
+/// A delay from the page, in whole seconds.
+fn secs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Duration, D::Error> {
+    let n = <u64 as serde::Deserialize>::deserialize(d)?;
+    Ok(Duration::from_secs(n))
+}
+
 /// What the sheet's item actions do (#101).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -865,6 +906,142 @@ impl Server {
     /// The local files' named places (#158): `(area, name, key)`.
     pub fn saved_places(&self) -> Vec<(String, String, (u32, u32))> {
         self.places().alias_list()
+    }
+
+    /// A room as a routine names it: `area:slug` from the compiled room files, so it can't be
+    /// ambiguous; its key when no compiled area has it.
+    fn place_name(&self, key: (u32, u32)) -> String {
+        self.places().facts(key).map_or_else(
+            || format!("{}/{}", key.0, key.1),
+            |f| format!("{}:{}", f.area, f.slug),
+        )
+    }
+
+    /// Saves a routine built on the map (#71) as `routines/<name>.yaml`: a rest, a circuit
+    /// and a loop, as given. The file must read as a routine, or nothing is kept; one of that
+    /// name already there is written over only when asked.
+    pub fn save_routine(&self, b: &BuiltRoutine) -> Result<String, String> {
+        let name = b.name.trim();
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err(format!(
+                "{name:?} isn't a name: letters, digits, - and _ only"
+            ));
+        }
+        if b.waypoints.is_empty() {
+            return Err("a loop needs at least one waypoint".into());
+        }
+        let places = self.places();
+        let mut out = format!(
+            "# Built on the map (#71). Edit it by hand as you like; the map writes it whole.
+schema: 1
+name: {name}
+do:
+"
+        );
+        if let Some(r) = &b.rest {
+            if !(1..=100).contains(&r.hp_below) {
+                return Err("rest below: a share of HP from 1% to 100%".into());
+            }
+            out.push_str(&format!(
+                "  - rest:
+      at: {}
+      when: {{ hp_below: {}% }}
+",
+                self.place_name(r.key),
+                r.hp_below
+            ));
+        }
+        if !b.lairs.is_empty() {
+            for k in &b.lairs {
+                let respawn = places.lair_respawn(*k);
+                if respawn.is_none_or(|t| mp_config::parse_duration(t).is_err()) {
+                    return Err(format!(
+                        "{} isn't a lair whose respawn the room files know",
+                        self.place_name(*k)
+                    ));
+                }
+            }
+            let lairs: Vec<String> = b.lairs.iter().map(|k| self.place_name(*k)).collect();
+            out.push_str(&format!(
+                "  - circuit:
+      lairs: [{}]
+",
+                lairs.join(", ")
+            ));
+        }
+        out.push_str(
+            "  - loop:
+",
+        );
+        for w in &b.waypoints {
+            let at = self.place_name(w.key);
+            let mut extra = Vec::new();
+            if let Some(c) = w
+                .command
+                .as_deref()
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+            {
+                // A JSON string is a YAML string, quotes and all.
+                extra.push(format!(
+                    "command: {}",
+                    serde_json::to_string(c).unwrap_or_default()
+                ));
+            }
+            if !w.delay.is_zero() {
+                extra.push(format!("delay: {}", mp_config::format_duration(w.delay)));
+            }
+            if w.no_rest {
+                extra.push("no_rest: true".into());
+            }
+            if extra.is_empty() {
+                out.push_str(&format!(
+                    "      - {at}
+"
+                ));
+            } else {
+                out.push_str(&format!(
+                    "      - {{ at: {at}, {} }}
+",
+                    extra.join(", ")
+                ));
+            }
+        }
+        let dir = self.root.join("routines");
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let path = dir.join(format!("{name}.yaml"));
+        let before = std::fs::read_to_string(&path).ok();
+        if before.is_some() && !b.overwrite {
+            return Err(format!("routines/{name}.yaml already exists"));
+        }
+        std::fs::write(&path, &out).map_err(|e| format!("{}: {e}", path.display()))?;
+        // It must read as a routine: a character naming it would.
+        let r#ref = mp_config::RoutineRef::Named {
+            name: name.to_owned(),
+            with: Default::default(),
+        };
+        if let Err(e) = load_routine(&dir, "map", &r#ref) {
+            match &before {
+                Some(old) => {
+                    let _ = std::fs::write(&path, old);
+                }
+                None => {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+            return Err(e.to_string());
+        }
+        self.record(
+            "routine_saved",
+            json!({"routine": name, "waypoints": b.waypoints.len(), "lairs": b.lairs.len()}),
+        );
+        Ok(format!(
+            "saved routines/{name}.yaml: name it as a character's routine to run it"
+        ))
     }
 
     /// *Save as Go To* (#158): the room `key` named `name` in its area's local places file,
