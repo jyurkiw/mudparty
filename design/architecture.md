@@ -2084,6 +2084,11 @@ loop:
   - { at: small-cavern, command: search, delay: 2s }
 ```
 
+*As built (#18):* `mp-config` `LoopRule`/`WaypointSpec` (the list, or `{ waypoints, when }`),
+`mp-engine` `RuleSettings::Loop` (`Doing::ToWaypoint`/`AtWaypoint`, `loop_next` kept per rule,
+`Goal::Send` for a waypoint's command, a rest kept off in a `no_rest` room), the server's
+places looked up, and the map's overlays numbering the waypoints. Not yet: `steps:`.
+
 Where the exact way matters (traps, one-way exits, MegaMud's own paths), `steps:` lists
 the moves, and `check` confirms each one reaches the room it should. MegaMud `.mp` imports
 (*§8*) come in as steps.

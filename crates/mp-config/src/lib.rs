@@ -25,8 +25,8 @@ pub use money::{Banker, Coins, Money, pick_banker};
 pub use party::{PartyFile, load_party, party_file_name};
 pub use place::Place;
 pub use routine::{
-    Avoid, CampRule, CircuitRule, GearRule, Pick, RestRule, Routine, RoutineRef, RuleSpec,
-    TrainRule, When, load_routine,
+    Avoid, CampRule, CircuitRule, GearRule, LoopRule, Pick, RestRule, Routine, RoutineRef,
+    RuleSpec, TrainRule, WaypointSpec, When, load_routine,
 };
 pub use server::{Game, GameData, Listen, Logging, RollOverride, ServerConfig, Stale, StreamRoll};
 pub use units::{format_duration, parse_duration, parse_size};

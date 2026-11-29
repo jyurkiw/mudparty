@@ -50,6 +50,8 @@ pub struct Plan {
     pub name: String,
     /// Its circuit's lairs, in order.
     pub circuit: Vec<(u32, u32)>,
+    /// Its loop's waypoints, in order (#18).
+    pub waypoints: Vec<(u32, u32)>,
     /// Where it camps.
     pub camp: Option<(u32, u32)>,
     /// Where it rests.

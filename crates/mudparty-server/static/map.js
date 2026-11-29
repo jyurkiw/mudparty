@@ -158,6 +158,8 @@ function marks(overlays, names) {
     const who = names.indexOf(p.name);
     if (who < 0) continue;
     p.circuit.forEach((k, i) => at(k).circuit.push({ who, n: i + 1 }));
+    // A loop's waypoints (#18), lettered so they don't read as a circuit's lairs.
+    (p.waypoints || []).forEach((k, i) => at(k).circuit.push({ who, n: `w${i + 1}` }));
     if (p.camp) at(p.camp).camp.push(who);
     if (p.rest) at(p.rest).rest.push(who);
     for (const k of p.avoid) at(k).avoid = true;

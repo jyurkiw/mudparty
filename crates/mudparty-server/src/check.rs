@@ -436,6 +436,16 @@ impl World<'_> {
                 RuleSpec::Rest(x) => &mut x.at,
                 RuleSpec::Camp(c) => &mut c.at,
                 RuleSpec::Gear(_) => continue,
+                // Each waypoint names a room, and is reached both ways like any spot (#18).
+                RuleSpec::Loop(l) => {
+                    for (j, w) in l.waypoints.iter_mut().enumerate() {
+                        let field = format!("{prefix}do[{i}].waypoints[{j}].at");
+                        if let Some(k) = self.resolve(out, file, &field, &mut w.at, area) {
+                            spots.push((field, k));
+                        }
+                    }
+                    continue;
+                }
                 RuleSpec::Train(t) => match &mut t.at {
                     Some(p) => p,
                     None => {
@@ -529,6 +539,7 @@ impl World<'_> {
                 RuleSpec::Rest(x) => Some(&x.at),
                 RuleSpec::Camp(c) => Some(&c.at),
                 RuleSpec::Circuit(c) => c.lairs.last(),
+                RuleSpec::Loop(l) => l.waypoints.first().map(|w| &w.at),
                 RuleSpec::Gear(_) | RuleSpec::Train(_) => None,
             })
             .find_map(|p| place(self.places, p, area).ok())?;

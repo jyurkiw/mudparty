@@ -424,6 +424,24 @@
       ],
       "description": "`default-silvermere`, or a list of { wait, send }."
     },
+    "LoopRule": {
+      "description": "A cycle of waypoints (#18, design §14.7), as MudPlay's v3 loops: walked in order and\nround again, the moves between them routed when the loop runs. Written as the list\n(`loop: [arena, { at: entrance, no_rest: true }]`), or with a `when`\n(`loop: { when: { hp_at_least: 60% }, waypoints: [...] }`). With no `when` it always\napplies, so it ends the list, as a camp does.",
+      "properties": {
+        "waypoints": {
+          "items": {
+            "$ref": "#/$defs/WaypointSpec"
+          },
+          "type": "array"
+        },
+        "when": {
+          "$ref": "#/$defs/When"
+        }
+      },
+      "required": [
+        "waypoints"
+      ],
+      "type": "object"
+    },
     "Melee": {
       "description": "The attack command when no tier fits (`a`, `bs`), or `none`.",
       "type": "string"
@@ -789,6 +807,18 @@
         {
           "additionalProperties": false,
           "properties": {
+            "loop": {
+              "$ref": "#/$defs/LoopRule"
+            }
+          },
+          "required": [
+            "loop"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
             "camp": {
               "$ref": "#/$defs/CampRule"
             }
@@ -823,7 +853,7 @@
           "type": "object"
         }
       ],
-      "description": "A rule: a map with one key (rest, circuit, camp, gear or train), or the bare word `gear` or `train`."
+      "description": "A rule: a map with one key (rest, circuit, loop, camp, gear or train), or the bare word `gear` or `train`."
     },
     "Span": {
       "anyOf": [
@@ -1054,6 +1084,34 @@
           "description": "Hang up when HP falls below this (`30%`, or points), after recording where the\ncharacter is, so it can be found and rescued. `none` never hangs up."
         }
       },
+      "type": "object"
+    },
+    "WaypointSpec": {
+      "description": "One waypoint: a place, or `{ at, command, delay, no_rest }`.",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/Place"
+        },
+        "command": {
+          "description": "Sent on arriving: `search`, say.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "delay": {
+          "description": "How long to stay before going on.",
+          "pattern": "^\\s*(\\d+(ms|s|m|h)|\\$\\{[^}]+\\})\\s*$",
+          "type": "string"
+        },
+        "no_rest": {
+          "description": "A room too dangerous to sit in: no rest rule takes over while the bot is in it.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "at"
+      ],
       "type": "object"
     },
     "When": {

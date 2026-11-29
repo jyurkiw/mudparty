@@ -1222,6 +1222,11 @@ impl Runner {
                     pacer.push("train");
                     run.training = Some((now, false));
                 }
+                // A loop waypoint's command (#18).
+                Goal::Send(line) => {
+                    pacer.push(line.clone());
+                    run.routine.sent(now);
+                }
                 Goal::Wait => {}
             }
             self.watch_walk(walker, walk_seen);

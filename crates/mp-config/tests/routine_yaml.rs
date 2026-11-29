@@ -276,3 +276,70 @@ fn a_train_rule_trains_to_level_2_at_least() {
     let e = error_in(&TRAINING.replace("up_to: 3", "up_to: 3, stats: [strength]"));
     assert!(e.contains("stats"), "{e}");
 }
+
+// ---- Loops (#18, design §14.7) ---------------------------------------------------------
+
+const LOOP: &str = r#"
+schema: 1
+name: newhaven-arena
+places: newhaven
+do:
+  - rest:
+      at: road
+      when: { hp_below: 50% }
+  - loop:
+      - arena
+      - { at: dungeon:entrance, no_rest: true }
+      - { at: dungeon:small-cavern-2156, command: search, delay: 2s }
+"#;
+
+#[test]
+fn a_loop_is_a_list_of_waypoints() {
+    use mp_config::Place;
+    let dir = routines(LOOP);
+    let c = character("routine: newhaven-arena\n");
+    let r = load_routine(dir.path(), "Ermias", c.routine.as_ref().unwrap()).unwrap();
+    let RuleSpec::Loop(l) = &r.rules[1] else {
+        panic!("{:?}", r.rules[1]);
+    };
+    assert_eq!(l.waypoints.len(), 3);
+    assert_eq!(l.waypoints[0].at, Place::Named("arena".into()));
+    assert!(!l.waypoints[0].no_rest && l.waypoints[0].command.is_none());
+    assert!(l.waypoints[1].no_rest);
+    assert_eq!(l.waypoints[2].command.as_deref(), Some("search"));
+    assert_eq!(l.waypoints[2].delay, Duration::from_secs(2));
+    assert_eq!(l.when, Default::default());
+}
+
+#[test]
+fn a_loop_can_say_when_and_a_loop_that_always_applies_ends_the_list() {
+    let long = LOOP
+        .replace(
+            "  - loop:\n      - arena\n",
+            "  - loop:\n      when: { hp_at_least: 60% }\n      waypoints:\n        - arena\n",
+        )
+        .replace(
+            "      - { at: dungeon:entrance",
+            "        - { at: dungeon:entrance",
+        )
+        .replace(
+            "      - { at: dungeon:small",
+            "        - { at: dungeon:small",
+        );
+    let dir = routines(&long);
+    let c = character("routine: newhaven-arena\n");
+    let r = load_routine(dir.path(), "Ermias", c.routine.as_ref().unwrap()).unwrap();
+    let RuleSpec::Loop(l) = &r.rules[1] else {
+        panic!("{:?}", r.rules[1]);
+    };
+    assert_eq!(l.when.hp_at_least, Some(Amount::Percent(60)));
+    assert_eq!(l.waypoints.len(), 3);
+    // A rule after a loop with no `when` would never run.
+    let dir = routines(&format!("{LOOP}  - camp: {{ at: arena }}\n"));
+    let e = load_routine(dir.path(), "Ermias", c.routine.as_ref().unwrap()).unwrap_err();
+    assert!(e.to_string().contains("never run"), "{e}");
+    // An empty loop is refused.
+    let dir = routines("schema: 1\nname: newhaven-arena\ndo:\n  - loop: []\n");
+    let e = load_routine(dir.path(), "Ermias", c.routine.as_ref().unwrap()).unwrap_err();
+    assert!(e.to_string().contains("waypoint"), "{e}");
+}

@@ -32,8 +32,8 @@ pub use remote::{
 };
 pub use rest::{RestSettings, Rester};
 pub use routine::{
-    CircuitSettings, GearSettings, Goal, LairClocks, LairSettings, Routine, RoutinePart,
-    RoutineSettings, RuleSettings, Seen, TrainEnd,
+    CircuitSettings, GearSettings, Goal, LairClocks, LairSettings, LoopSettings, Routine,
+    RoutinePart, RoutineSettings, RuleSettings, Seen, TrainEnd, Waypoint,
 };
 pub use session::{
     AutoState, Command, Inviter, LiveConfig, Offline, Report, Seat, SeatInput, SessionHandle,

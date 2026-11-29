@@ -137,6 +137,34 @@ Stay in a room and fight what comes.
 
 The fighting is the character's [combat](Combat) rules. A bot found away from its camp, and not walking, walks back.
 
+### `loop`
+
+A cycle of waypoints, walked in order and round again, as MudPlay's loops. The walks between waypoints are planned when the loop runs, so they keep to the routine's `avoid` and the local places files' `avoid`, and go round a closed way.
+
+```yaml
+- loop:
+    - arena
+    - { at: dungeon:entrance, no_rest: true }
+    - { at: dungeon:small-cavern-2156, command: search, delay: 2s }
+```
+
+Or with a `when`, to loop only while it holds:
+
+```yaml
+- loop:
+    when: { hp_at_least: 60% }
+    waypoints: [arena, dungeon:entrance]
+```
+
+| Waypoint setting | Default | Meaning |
+|---|---|---|
+| `at` | required | The room: a place. A waypoint can be just the place. |
+| `command` | none | A line sent on arriving, once a visit: `search`, `look`. |
+| `delay` | `0s` | How long to stay before going on. |
+| `no_rest` | `false` | A room too dangerous to sit in: no `rest` rule takes over while the bot is in it, so it moves on first. |
+
+At each waypoint the bot fights what's there, with the character's [combat](Combat) rules, and goes on once the fight is over, the command is sent and the delay has passed. A waypoint counts as visited when the bot gets there. So when a rule above takes over, a rest say, the loop goes on afterwards from the next waypoint. A loop with no `when` always applies, so, like a camp, it ends the list. The card says `looping: to waypoint 2 of 3`, and the map numbers the waypoints `w1`, `w2`, … in the bot's colour.
+
 ### `circuit`
 
 Visit lairs as each fills again, MudPlay Auto-Lair style. A hunt for one monster is a circuit of one lair.
@@ -242,7 +270,7 @@ When the bot starts, every place is looked up, and one that doesn't name a room 
 
 ## Not built yet
 
-- Loops (MegaMud-style paths) and sweeps ([#18](https://github.com/jyurkiw/mudparty/issues/18), [#68](https://github.com/jyurkiw/mudparty/issues/68)).
+- Sweeps of an area ([#68](https://github.com/jyurkiw/mudparty/issues/68)), exact `steps:` for a loop, and MegaMud path imports.
 - A boss's early spawn window in circuits ([#80](https://github.com/jyurkiw/mudparty/issues/80)).
 - A circuit's `when` is checked as it sets off, so a bot worn below it on the way still goes in ([#88](https://github.com/jyurkiw/mudparty/issues/88)).
 - Fleeing a fight ([#16](https://github.com/jyurkiw/mudparty/issues/16)).
