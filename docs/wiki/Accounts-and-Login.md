@@ -29,7 +29,7 @@ login:
 
 ### silvermere's dialogue
 
-`default-silvermere` waits for `Username:` and sends the account, waits for `Password:` and sends the password, answers `M` at `Make your selection (X to exit):` and `E` at `[MAJORMUD]:`, and is in the game at the first prompt, or at the room's `Obvious exits:` line, whichever comes first. The room counts because a prompt is known only by its shape, and the character's own statline may be one mudparty can't read, or empty; once in, the bot sets its own statline, which brings the prompt back. (The room rule arrives with [PR #138](https://github.com/jyurkiw/mudparty/pull/138); until it merges, only a prompt counts.)
+`default-silvermere` waits for `Username:` and sends the account, waits for `Password:` and sends the password, answers `M` at `Make your selection (X to exit):` and `E` at `[MAJORMUD]:`, and is in the game at the first prompt, or at the room's `Obvious exits:` line, whichever comes first. The room counts because a prompt is known only by its shape, and the character's own statline may be one mudparty can't read, or empty; once in, the bot sets its own statline, which brings the prompt back.
 
 A login that fails stops the bot, and its card says why. It isn't tried again by itself; log it in again from the Characters page when you've fixed the cause (its card stays on Status with the reason until you dismiss it):
 
@@ -57,7 +57,7 @@ login:
 
 - A step's `wait` may come in a finished line or in a line still waiting for an answer (a prompt with no line end).
 - A line with `{password}` in it goes as a secret, kept out of the logs.
-- The bot is in the game at the first prompt, or the room's `Obvious exits:` line, after the last step (the room rule arrives with PR #138).
+- The bot is in the game at the first prompt, or the room's `Obvious exits:` line, after the last step.
 - The game's refusals, the credential guard and the 30 s step timeout hold as for silvermere's dialogue.
 - The takeover question isn't answered unless a step answers it.
 - `steps` must have at least one step, and each `wait` some text.

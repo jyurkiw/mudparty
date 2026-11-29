@@ -81,8 +81,6 @@ Check each before you run: `mudparty-server check characters/Ermias.yaml --root 
 
 1. **Put the bots where you'll start.** A bot logs in where its character last was, and it can only join you in the same room. Move them to your room first if they aren't, or walk them there with the page's **Go** box once they're in.
 2. **Start the server, and log the bots in** from the page's **Characters** page: press **Log in** beside each. Or drag both into a party with Arandmoor as its leader, and press **Log in party** (see [Party files](Parties-and-Remote-Commands#party-files)).
-
-   > **Coming with [#131](https://github.com/jyurkiw/mudparty/issues/131)–[#133](https://github.com/jyurkiw/mudparty/issues/133)** (open pull requests): the Characters page, the card's ✕, party files, and no automatic logins. Until they merge, each card has **Start** and **Stop**, and `autostart: true` starts a bot with the server.
 3. **Connect MudPlay to the proxy** (`127.0.0.1:2424`) and log in as Arandmoor. See [Playing Through MudPlay](Playing-Through-MudPlay).
 4. **The bots join you.** Each sets its statline, sees it isn't in your party, and mudparty types `invite Ermias` and `invite Kaelen` into your session. They follow.
 5. **Fight.** Attack something: the bots see `Arandmoor moves to attack <monster>.` and attack it too. Ermias casts `mmis` while it has 3 MP; Kaelen swings.

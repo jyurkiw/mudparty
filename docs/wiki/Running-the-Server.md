@@ -35,8 +35,6 @@ Ctrl-C logs every character off cleanly before the server exits: each bot breaks
 
 ## The web page
 
-> **Coming with [#131](https://github.com/jyurkiw/mudparty/issues/131)–[#133](https://github.com/jyurkiw/mudparty/issues/133)** (open pull requests): the Characters page, the card's ✕, party files, and no automatic logins. Until they merge, each card has **Start** and **Stop**, and `autostart: true` starts a bot with the server.
-
 Open `http://127.0.0.1:7171/` (or your `listen.client_hub`). Its top bar links two pages, **Status** (`/#status`, the cards) and **Characters** (`/#characters`); the browser's back and forward buttons move between them.
 
 ### Characters
