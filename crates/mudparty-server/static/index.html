@@ -138,6 +138,25 @@
   .section .head { display: flex; gap: 8px; align-items: baseline; font-weight: 600; }
   .section .head button { font-weight: normal; }
   table.items { border-collapse: collapse; width: 100%; }
+  /* The map (#69): the layout from GET /map, drawn as SVG, panned and zoomed by hand. */
+  main#map { display: flex; flex-direction: column; height: calc(100vh - 64px); padding: 0; }
+  main#map[hidden] { display: none; }
+  .map-bar { display: flex; gap: 14px; align-items: center; padding: 8px 14px; flex-wrap: wrap; }
+  #map-svg { flex: 1; width: 100%; background: #101010; cursor: grab; touch-action: none; }
+  #map-svg.dragging { cursor: grabbing; }
+  #map-svg .room { fill: #2c2c2a; stroke: #8a8a84; stroke-width: 1.2; }
+  #map-svg .room.shop { fill: #2a3550; }
+  #map-svg .room.lair { stroke: #d0563b; stroke-width: 2; }
+  #map-svg .room.faint, #map-svg .exit.faint { opacity: .22; }
+  #map-svg .exit { stroke: #8a8a84; stroke-width: 1.5; fill: none; }
+  #map-svg .exit.door { stroke-dasharray: 4 3; }
+  #map-svg .exit.short { stroke: #c9a43b; }
+  #map-svg .exit.bent { stroke-dasharray: 2 3; }
+  #map-svg .ud { fill: #c9c9c4; font: 10px sans-serif; text-anchor: middle; pointer-events: none; }
+  #map-svg .name { fill: #9a9a94; font: 10px sans-serif; text-anchor: middle; pointer-events: none; }
+  #map-svg .route { stroke: #5fbf6e; stroke-width: 3; fill: none; opacity: .8; stroke-linejoin: round; }
+  #map-svg .who circle { stroke: #101010; stroke-width: 1.5; }
+  #map-svg .who text { fill: #101010; font: bold 10px sans-serif; text-anchor: middle; pointer-events: none; }
   table.items td { padding: 3px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
   table.items td.acts { text-align: right; white-space: nowrap; }
   table.items td.acts button, .give select { margin-left: 4px; }
@@ -180,6 +199,7 @@
   <nav>
     <a href="#status" id="to-status">Status</a>
     <a href="#characters" id="to-characters">Characters</a>
+    <a href="#map" id="to-map">Map</a>
   </nav>
   <button id="new-character" onclick="newCharacter()">New character</button>
   <span id="link">connecting…</span>
@@ -188,12 +208,23 @@
 </header>
 <main id="party"></main>
 <main id="characters" hidden></main>
+<main id="map" hidden>
+  <div class="map-bar">
+    <label>Follow <select id="map-follow"></select></label>
+    <span class="map-level">Level <button id="map-down" title="The level below">▼</button>
+      <span id="map-level">0</span> <button id="map-up" title="The level above">▲</button></span>
+    <button id="map-center">Center on player</button>
+    <span id="map-note" class="note"></span>
+  </div>
+  <svg id="map-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+</main>
 <dialog id="sheet"></dialog>
 <dialog id="text"></dialog>
 <dialog id="history"></dialog>
 <dialog id="editor"></dialog>
 <script src="editor.js"></script>
 <script src="bars.js"></script>
+<script src="map.js"></script>
 <script>
 "use strict";
 let ws;
@@ -1119,7 +1150,8 @@ function logout(m) {
 
 /// Which page the address names: `#characters`, else Status.
 function page() {
-  return location.hash === "#characters" ? "characters" : "status";
+  if (location.hash === "#characters") return "characters";
+  return location.hash === "#map" ? "map" : "status";
 }
 
 /// Why a character the Characters page can't log in isn't listed.
@@ -1394,6 +1426,9 @@ function render(msg) {
   const here = page();
   party.hidden = here !== "status";
   characters.hidden = here !== "characters";
+  mapMain.hidden = here !== "map";
+  document.getElementById("to-map").className = here === "map" ? "here" : "";
+  if (here === "map") drawMap(msg);
   document.getElementById("to-status").className = here === "status" ? "here" : "";
   document.getElementById("to-characters").className = here === "characters" ? "here" : "";
   // A drag or a rename holds the Characters page still until it's done.
@@ -1441,6 +1476,172 @@ function connect() {
 }
 // Back and forward move between the pages.
 window.addEventListener("hashchange", () => { if (lastMsg) render(lastMsg); });
+
+// ---- The map (#69, design §18) -----------------------------------------------------------
+// The server lays the rooms out (GET /map); map.js reckons the screen; this draws, as SVG.
+// The view follows the chosen character until the map is dragged or zoomed by hand, and
+// Center on player takes it back.
+const mapMain = document.getElementById("map");
+const mapSvg = document.getElementById("map-svg");
+const SVGNS = "http://www.w3.org/2000/svg";
+const mapState = { follow: null, layout: null, fetching: null, level: 0, browsing: false,
+                   view: { cx: 0, cy: 0, zoom: 1.2, w: 800, h: 600 }, drag: null };
+// A colour for each character's marker and route, by its place among the running ones.
+const WHO_COLOURS = ["#5fbf6e", "#5b8ad6", "#e0b050", "#c78cf0", "#e07a50", "#3fcfcf"];
+
+function svg(tag, attrs, ...kids) {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v != null) n.setAttribute(k, v);
+  for (const k of kids) if (k != null) n.append(k);
+  return n;
+}
+
+// Who's on the map: the running characters with a room, the followed one first.
+function mapPeople(msg) {
+  return msg.members.filter((m) => m.running && m.room);
+}
+
+function fetchLayout(key) {
+  const k = MapLogic.keyText(key);
+  if (mapState.fetching === k) return;
+  mapState.fetching = k;
+  fetch(`/map?from=${k}&radius=12`)
+    .then((r) => (r.ok ? r.json() : r.text().then((t) => Promise.reject(t))))
+    .then((layout) => { mapState.layout = layout; mapState.fetching = null; if (lastMsg) drawMap(lastMsg); })
+    .catch((why) => { mapState.fetching = null; document.getElementById("map-note").textContent = String(why); });
+}
+
+function drawMap(msg) {
+  const people = mapPeople(msg);
+  const pick = document.getElementById("map-follow");
+  const names = people.map((m) => m.name);
+  if (!mapState.follow || !names.includes(mapState.follow)) mapState.follow = names[0] || null;
+  pick.replaceChildren(...(names.length ? names : ["nobody in the game"]).map((n) =>
+    el("option", { value: n, selected: n === mapState.follow ? "" : null }, n)));
+  const followed = people.find((m) => m.name === mapState.follow);
+  const note = document.getElementById("map-note");
+  if (!followed) { note.textContent = "Nobody in the game to follow."; mapSvg.replaceChildren(); return; }
+  const here = [followed.room.map, followed.room.room];
+  if (MapLogic.needsLayout(mapState.layout, here)) fetchLayout(here);
+  const layout = mapState.layout;
+  if (!layout) { note.textContent = "Laying out the map…"; return; }
+  const by = MapLogic.byKey(layout);
+  const hereCell = by.get(MapLogic.keyText(here));
+  if (hereCell && !mapState.browsing) {
+    mapState.level = hereCell.level;
+    mapState.view = MapLogic.centerOn(mapState.view, hereCell);
+  }
+  note.textContent = `${layout.cells.length} rooms around ${layout.origin.join("/")}` +
+    (layout.stubs ? `, ${layout.stubs} that don't fit drawn as stubs` : "") +
+    (mapState.browsing ? " · browsing" : "");
+  document.getElementById("map-level").textContent = String(mapState.level);
+  const r = mapSvg.getBoundingClientRect();
+  const v = { ...mapState.view, w: r.width || 800, h: r.height || 600 };
+  mapState.view = v;
+  const z = v.zoom;
+  const size = Math.max(3, MapLogic.CELL * 0.5 * z);
+  const dots = z < 0.4;
+  const P = (x, y) => MapLogic.project(x, y, v);
+  const lines = [];
+  const rooms = [];
+  for (const c of layout.cells) {
+    const faint = c.level !== mapState.level;
+    if (faint && dots) continue;
+    const [x, y] = P(c.x, c.y);
+    if (!dots) {
+      for (const e of c.exits) {
+        const end = MapLogic.exitEnd(c, e, by);
+        if (!end) continue;
+        const [ex, ey] = P(end.x, end.y);
+        const cls = ["exit", faint ? "faint" : null, e.kind !== "normal" ? "door" : null,
+                     end.short ? "short" : null, end.bent ? "bent" : null].filter(Boolean).join(" ");
+        const d = end.bent
+          ? `M${x},${y} Q${(x + ex) / 2 + (ey - y) * 0.2},${(y + ey) / 2 - (ex - x) * 0.2} ${ex},${ey}`
+          : `M${x},${y} L${ex},${ey}`;
+        lines.push(svg("path", { d, class: cls }));
+      }
+    }
+    const cls = ["room", c.shop ? "shop" : null, c.lair ? "lair" : null, faint ? "faint" : null]
+      .filter(Boolean).join(" ");
+    const g = svg("g", {},
+      svg("rect", { x: x - size / 2, y: y - size / 2, width: size, height: size, rx: 2, class: cls },
+        svg("title", {}, MapLogic.tooltip(c))));
+    if (!faint && !dots && (c.up || c.down)) {
+      g.append(svg("text", { x, y: y + 3.5, class: "ud" }, (c.up ? "▲" : "") + (c.down ? "▼" : "")));
+    }
+    if (!faint && z >= 1.6 && c.name) {
+      g.append(svg("text", { x, y: y + size / 2 + 11, class: "name" }, c.name.replace(/^.*?, /, "")));
+    }
+    rooms.push(g);
+  }
+  // Each character's walk, from where it is through the rooms still to go.
+  const routes = [];
+  const markers = [];
+  people.forEach((m, i) => {
+    const colour = WHO_COLOURS[i % WHO_COLOURS.length];
+    const at = by.get(`${m.room.map}/${m.room.room}`);
+    const path = [at, ...(m.route || []).map((k) => by.get(MapLogic.keyText(k)))].filter(Boolean)
+      .filter((c) => c.level === mapState.level);
+    if (path.length > 1) {
+      routes.push(svg("polyline", { points: path.map((c) => P(c.x, c.y).join(",")).join(" "),
+                                    class: "route", style: `stroke:${colour}` }));
+    }
+    if (at && at.level === mapState.level) {
+      const [x, y] = P(at.x, at.y);
+      const off = (i % 3 - 1) * 5;
+      markers.push(svg("g", { class: "who" },
+        svg("circle", { cx: x + off, cy: y - off, r: Math.max(5, 7 * Math.min(z, 1.5)), fill: colour },
+          svg("title", {}, `${m.name}${m.walk ? ` · ${m.walk}` : ""}`)),
+        svg("text", { x: x + off, y: y - off + 3.5 }, m.name[0])));
+    }
+  });
+  mapSvg.replaceChildren(svg("g", {}, ...lines), svg("g", {}, ...rooms), svg("g", {}, ...routes),
+                         svg("g", {}, ...markers));
+}
+
+document.getElementById("map-follow").addEventListener("change", (e) => {
+  mapState.follow = e.target.value;
+  mapState.browsing = false;
+  if (lastMsg) drawMap(lastMsg);
+});
+document.getElementById("map-center").addEventListener("click", () => {
+  mapState.browsing = false;
+  if (lastMsg) drawMap(lastMsg);
+});
+for (const [id, step] of [["map-up", 1], ["map-down", -1]]) {
+  document.getElementById(id).addEventListener("click", () => {
+    mapState.level += step;
+    mapState.browsing = true;
+    if (lastMsg) drawMap(lastMsg);
+  });
+}
+mapSvg.addEventListener("pointerdown", (e) => {
+  mapState.drag = { x: e.clientX, y: e.clientY };
+  mapSvg.setPointerCapture(e.pointerId);
+  mapSvg.classList.add("dragging");
+});
+mapSvg.addEventListener("pointermove", (e) => {
+  if (!mapState.drag) return;
+  const dx = e.clientX - mapState.drag.x;
+  const dy = e.clientY - mapState.drag.y;
+  if (!dx && !dy) return;
+  mapState.drag = { x: e.clientX, y: e.clientY };
+  mapState.view = MapLogic.panBy(mapState.view, dx, dy);
+  mapState.browsing = true;
+  if (lastMsg) drawMap(lastMsg);
+});
+for (const end of ["pointerup", "pointercancel"]) {
+  mapSvg.addEventListener(end, () => { mapState.drag = null; mapSvg.classList.remove("dragging"); });
+}
+mapSvg.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const r = mapSvg.getBoundingClientRect();
+  mapState.view = MapLogic.zoomAbout(mapState.view, e.clientX - r.left, e.clientY - r.top,
+                                     e.deltaY < 0 ? 1.15 : 1 / 1.15);
+  mapState.browsing = true;
+  if (lastMsg) drawMap(lastMsg);
+}, { passive: false });
+window.addEventListener("resize", () => { if (lastMsg && page() === "map") drawMap(lastMsg); });
 connect();
 </script>
 </body>
