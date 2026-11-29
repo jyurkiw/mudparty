@@ -145,13 +145,20 @@ For a character you play in MudPlay, help, looks and actions are typed into your
 - **Follow** picks the character whose room is the middle. The map follows it as it walks, and asks the server for the rooms further on as it nears the edge. Dragging or zooming stops the following (the note says *browsing*), and **Center on player** takes it back.
 - Each room is a square, and its exits are lines to the rooms they lead to. Dashed lines are doors, gates and other special exits. A short yellow line is an exit to a room that doesn't fit where the grid wants it (MajorMUD's map doesn't always come back on itself). A dotted curve is an exit to a room drawn somewhere other than the next square over.
 - **Up and down** are ▲ and ▼ on a room, not lines. The rooms a level above or below are drawn faintly, and **Level** ▲ ▼ shows another level.
-- **Shops** are blue, and **lairs** have a red edge. Hovering over a room shows its name, its key (`1/2150`), its exits and their kinds, and its shop, lair and room spell.
+- **Overlays**, each turned on and off from the **Overlays** menu and explained in the **Legend**:
+  - shops are blue, banks gold and trainers purple;
+  - lairs have a red edge, with the time until each fills again (`1:13`, or `ready`) once a bot has cleared it;
+  - a white corner means a named monster stands in the room: a shopkeeper, a guard or a boss;
+  - a red cross is a room a running bot's routine keeps out of;
+  - each running bot's circuit is numbered in its colour (`1`, `2`, …), with `c` where it camps and `z` where it rests;
+  - orange exits are level gates, and violet ones lead to another map.
+- Hovering over a room shows its name, its key (`1/2150`), its exits and their kinds, its shop, its lair, who stands there, and its room spell.
 - **Characters** in the game are coloured circles with their initial. A walking character's route, the rooms it still has to go through, is a line in its colour.
 - Drag to pan, and use the mouse wheel to zoom about the pointer. Zoomed in far enough, the rooms are named.
 - **Clicking a room** opens its details beside the map: its key and area, each exit with the room it leads to and its kind, its shop and what it sells (or the class it trains), its lair's monsters and respawn, and its room spell.
 - **Find a room** searches every room in the game by name, or takes a key (`1/2150`). Choosing a match shows that room's level, centres the map on it and opens its details. **Center on player** goes back to following.
 
-The page asks for `GET /map?from=1/2150&radius=12` (the rooms laid out on a grid), `GET /rooms?q=cavern` (a search) and `GET /room?key=1/2156` (one room's details), all as JSON, which other tools can use too.
+The page asks for `GET /map?from=1/2150&radius=12` (the rooms laid out on a grid), `GET /rooms?q=cavern` (a search) and `GET /room?key=1/2156` (one room's details) and `GET /overlays` (lair clocks and each running bot's circuit, camp, rest and avoided rooms), all as JSON, which other tools can use too.
 
 ### History
 

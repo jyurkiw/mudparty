@@ -156,6 +156,33 @@ impl History {
     }
 }
 
+impl History {
+    /// Every lair's last clearing (#70): for the map's timers.
+    pub fn lair_clears(&self) -> Vec<((u32, u32), SystemTime)> {
+        let db = self.0.lock().expect("history lock");
+        let Ok(mut q) = db.prepare("SELECT map, room, cleared_ms FROM lairs") else {
+            return Vec::new();
+        };
+        let Ok(rows) = q.query_map([], |r| {
+            Ok((
+                r.get::<_, u32>(0)?,
+                r.get::<_, u32>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        }) else {
+            return Vec::new();
+        };
+        rows.flatten()
+            .filter_map(|(m, r, ms)| {
+                Some((
+                    (m, r),
+                    UNIX_EPOCH + Duration::from_millis(u64::try_from(ms).ok()?),
+                ))
+            })
+            .collect()
+    }
+}
+
 /// When each lair was last cleared (#67), by any bot: lairs are the world's. Kept as
 /// milliseconds since 1970, UTC.
 impl LairClocks for History {

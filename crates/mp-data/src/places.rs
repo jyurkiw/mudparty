@@ -829,6 +829,8 @@ struct Found {
     lair_monsters: Vec<String>,
     /// Its shop's name (#157).
     shop_name: Option<String>,
+    /// The boss that stands in it, if any (#70).
+    boss: Option<String>,
     /// Where its exits lead, as the file writes them, by direction word.
     exits: Vec<String>,
     /// A training shop's class: `any class`, or the class's name.
@@ -842,6 +844,7 @@ struct Found {
 pub struct RoomFacts {
     pub area: String,
     pub slug: String,
+    pub boss: Option<String>,
     pub shop: Option<ShopFacts>,
     pub lair: Option<LairFacts>,
 }
@@ -909,6 +912,7 @@ impl Places {
                     trains: room.shop.as_ref().and_then(|s| s.trains.clone()),
                     shop_kind: room.shop.as_ref().map(|s| s.kind.clone()),
                     shop_name: room.shop.as_ref().map(|s| s.name.clone()),
+                    boss: room.boss.clone(),
                     sells: room.shop.map(|s| s.sells).unwrap_or_default(),
                     lair_monsters: room
                         .lair
@@ -987,6 +991,7 @@ impl Places {
         Some(RoomFacts {
             area: f.area.clone(),
             slug: f.slug.clone(),
+            boss: f.boss.clone(),
             shop: f.shop_kind.as_ref().map(|kind| ShopFacts {
                 name: f.shop_name.clone().unwrap_or_default(),
                 kind: kind.clone(),

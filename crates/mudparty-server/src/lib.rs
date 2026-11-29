@@ -807,6 +807,78 @@ impl Server {
             .unwrap_or_default()
     }
 
+    /// What the map draws over its layout (#70): every lair's clock, and each running bot's
+    /// circuit, camp, rest and avoided rooms.
+    pub fn overlays(&self) -> map::Overlays {
+        let names: Vec<String> = self
+            .bots
+            .lock()
+            .expect("bots lock")
+            .iter()
+            .filter(|(_, b)| !b.seated)
+            .map(|(n, _)| n.clone())
+            .collect();
+        let mut respawns: BTreeMap<(u32, u32), Duration> = BTreeMap::new();
+        let mut characters = Vec::new();
+        for name in names {
+            let Ok(c) = load_character(&self.file(&name)) else {
+                continue;
+            };
+            let Ok(Some(rs)) = self.routine_for(&c.value) else {
+                continue;
+            };
+            let mut plan = map::Plan {
+                name,
+                circuit: Vec::new(),
+                camp: None,
+                rest: None,
+                avoid: rs.route.avoid_rooms.iter().copied().collect(),
+            };
+            for rule in &rs.rules {
+                match rule {
+                    mp_engine::RuleSettings::Circuit(cs) => {
+                        for l in &cs.lairs {
+                            plan.circuit.push(l.at);
+                            respawns.insert(l.at, l.respawn);
+                        }
+                    }
+                    mp_engine::RuleSettings::Camp { at, .. } => {
+                        plan.camp.get_or_insert(*at);
+                    }
+                    mp_engine::RuleSettings::Rest { at, .. } => {
+                        plan.rest.get_or_insert(*at);
+                    }
+                    _ => {}
+                }
+            }
+            characters.push(plan);
+        }
+        let now = SystemTime::now();
+        let lairs = self
+            .history
+            .iter()
+            .flat_map(|h| h.lair_clears())
+            .map(|(key, cleared)| {
+                let respawn = respawns.get(&key).copied().or_else(|| {
+                    self.places
+                        .lair_respawn(key)
+                        .and_then(|t| mp_config::parse_duration(t).ok())
+                });
+                let ready_in_secs = respawn.map(|r| {
+                    (cleared + r)
+                        .duration_since(now)
+                        .map_or(0, |left| left.as_secs())
+                });
+                map::LairClock {
+                    key,
+                    respawn_secs: respawn.map(|r| r.as_secs()),
+                    ready_in_secs,
+                }
+            })
+            .collect();
+        map::Overlays { lairs, characters }
+    }
+
     /// What the room details panel shows of a room (#157).
     pub fn room_details(&self, key: (u32, u32)) -> Option<map::RoomDetails> {
         let gd = self.gamedata.lock().expect("gamedata lock");

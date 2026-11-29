@@ -30,6 +30,39 @@ pub struct MapCell {
     pub lair: Option<String>,
     /// The room's spell number, 0 for none.
     pub room_spell: i64,
+    /// The boss that stands in it, from the compiled room files (#70).
+    pub boss: Option<String>,
+}
+
+/// A lair's clock (#70): when it fills again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LairClock {
+    pub key: (u32, u32),
+    /// How long it takes to fill, when known.
+    pub respawn_secs: Option<u64>,
+    /// Seconds until it has filled (0: it has), when the respawn is known.
+    pub ready_in_secs: Option<u64>,
+}
+
+/// What a running bot's routine has it do, for the map (#70).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Plan {
+    pub name: String,
+    /// Its circuit's lairs, in order.
+    pub circuit: Vec<(u32, u32)>,
+    /// Where it camps.
+    pub camp: Option<(u32, u32)>,
+    /// Where it rests.
+    pub rest: Option<(u32, u32)>,
+    /// The rooms its walks keep out of.
+    pub avoid: Vec<(u32, u32)>,
+}
+
+/// What the map draws over the layout, that changes as bots play (#70).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Overlays {
+    pub lairs: Vec<LairClock>,
+    pub characters: Vec<Plan>,
 }
 
 /// The map around one room.
@@ -70,6 +103,7 @@ pub fn build(gd: &GameData, places: &Places, from: (u32, u32), radius: u32) -> M
                 room_spell: room.as_ref().map_or(0, |r| r.roomspell),
                 shop: places.shop_kind(cell.key).map(str::to_owned),
                 lair: places.lair_respawn(cell.key).map(str::to_owned),
+                boss: places.facts(cell.key).and_then(|f| f.boss),
                 cell,
             }
         })

@@ -125,3 +125,44 @@ test("a press that barely moves is a click, not a drag", () => {
   assert.equal(M.isClick({ x: 10, y: 10 }, { x: 12, y: 11 }), true);
   assert.equal(M.isClick({ x: 10, y: 10 }, { x: 30, y: 10 }), false);
 });
+
+// The overlays (#70), from `GET /overlays`.
+test("a lair's timer reads as minutes and seconds, or ready", () => {
+  assert.equal(M.timerText(0), "ready");
+  assert.equal(M.timerText(65), "1:05");
+  assert.equal(M.timerText(9), "0:09");
+  assert.equal(M.timerText(3600), "60:00");
+  assert.equal(M.timerText(null), null, "no respawn known, no timer");
+});
+
+test("each room's marks come from the overlays", () => {
+  const overlays = {
+    lairs: [{ key: [1, 2156], respawn_secs: 120, ready_in_secs: 42 }],
+    characters: [
+      { name: "Ermias", circuit: [[1, 2156], [1, 2152]], camp: [1, 2150], rest: [1, 2146], avoid: [[1, 2142]] },
+      { name: "Kaelen", circuit: [[1, 2156]], camp: null, rest: null, avoid: [] },
+    ],
+  };
+  const marks = M.marks(overlays, ["Ermias", "Kaelen"]);
+  assert.equal(marks.get("1/2156").ready_in, 42);
+  assert.deepEqual(marks.get("1/2156").circuit, [{ who: 0, n: 1 }, { who: 1, n: 1 }]);
+  assert.deepEqual(marks.get("1/2152").circuit, [{ who: 0, n: 2 }]);
+  assert.deepEqual(marks.get("1/2150").camp, [0]);
+  assert.deepEqual(marks.get("1/2146").rest, [0]);
+  assert.equal(marks.get("1/2142").avoid, true);
+  assert.equal(marks.get("1/1"), undefined);
+});
+
+test("every overlay has a legend line and is on by default", () => {
+  for (const o of M.OVERLAYS) {
+    assert.ok(o.id && o.label && o.legend, JSON.stringify(o));
+    assert.equal(o.on, true);
+  }
+  for (const id of ["shops", "trainers", "banks", "lairs", "keepers", "avoided", "circuits", "gates", "teleports"]) {
+    assert.ok(M.OVERLAYS.some((o) => o.id === id), id);
+  }
+});
+
+test("the tooltip says who stands in a room", () => {
+  assert.match(M.tooltip({ key: [1, 2142], name: "Armour Shop", exits: [], boss: "Betram" }), /stands here: Betram/);
+});
