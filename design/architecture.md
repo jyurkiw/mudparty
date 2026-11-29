@@ -667,9 +667,10 @@ combat:
   you!`, or the monster's own attack words, hit or miss, read as a line that starts with a
   monster's name (after an `A`, `An` or `The`) and names *you*. An attacker the bot hadn't
   seen arrive joins the roster. A `priority` glob never picks a room's keeper (#89).
-- **Seen, not yet explained** (#87): the attack sent a second time just after
-  `*Combat Engaged*`, which silvermere answers `*Combat Off*`, a few times before a fight
-  settles.
+- **One attack an engagement** (#87): the attack once sent a second time just after
+  `*Combat Engaged*`, which silvermere answers `*Combat Off*`. That was the bot reading the
+  break-off its own attack causes as a stop, fixed with #119 (PR #123): a `*Combat Off*`
+  within a round of the bot's own attack isn't one.
 - **The leader's target** comes from the bot's own stream, which is the authoritative
   source when they share a room: `<Leader> moves to attack <target>.` or
   `<Leader> moves to cast <spell> upon <target>.`. A room spell reads
