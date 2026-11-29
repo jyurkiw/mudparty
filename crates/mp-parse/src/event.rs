@@ -159,6 +159,22 @@ pub enum Event {
     },
     /// `Why would you want to give to that?`: no such player here.
     GiveToWhat,
+    /// `You have the following spells:` (or `powers`), before the rows of `spells` (#10).
+    SpellsHeader {
+        what: String,
+    },
+    /// One row of `spells`: the level it's learnt at, its mana (or kai) cost, its short name
+    /// (the cast code) and its name.
+    SpellRow {
+        level: i64,
+        mana: i64,
+        short: String,
+        name: String,
+    },
+    /// `You have no spells.` (or `powers`).
+    SpellsNone {
+        what: String,
+    },
     /// One row of a shop's `list` (#100): the item, and its price at the buyer's charm as
     /// an amount of one coin (`12 gold`), none for `Free`; `flag` is `Too powerful` or
     /// `You can't use`.

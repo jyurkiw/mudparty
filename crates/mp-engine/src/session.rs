@@ -1447,6 +1447,8 @@ impl Runner {
         });
         let mut held_told: Vec<Purchase> = Vec::new();
         let mut put_on: VecDeque<Equipper> = VecDeque::new();
+        // The spell list wants reading once on this link (#10).
+        let mut spells_due = true;
         let mut putting: Option<(Equipper, String)> = None;
         // A changed file waiting for a safe point (#94), and the file's switches before it.
         let mut pending: Option<(Box<LiveConfig>, Automation)> = None;
@@ -1520,6 +1522,10 @@ impl Runner {
                             let kind = match &part {
                                 SheetPart::Status(_) => "status",
                                 SheetPart::Inventory(_) => "inventory",
+                                SheetPart::Spells(_) => {
+                                    spells_due = false;
+                                    "spells"
+                                }
                             };
                             self.decision("sheet", json!({"part": kind}));
                             self.report(Report::Sheet(part));
@@ -1925,7 +1931,10 @@ impl Runner {
                         self.decision("goto_dropped", json!({"to": format!("{}/{}", to.0, to.1), "why": "not in the game, or played in MudPlay"}));
                         self.report(Report::Walk(WalkState::Failed("not able to walk now".into())));
                     }
-                    Some(Command::RefreshSheet) => sheet_due = true,
+                    Some(Command::RefreshSheet) => {
+                        sheet_due = true;
+                        spells_due = true;
+                    }
                     Some(Command::Banker { banker, keep, room }) => {
                         self.decision("banker", json!({"banker": banker, "keep": keep, "room": room}));
                         self.banker = (banker.clone(), keep, room);
@@ -2083,6 +2092,11 @@ impl Runner {
                             pacer.push("st");
                             pacer.push("i");
                             pacer.push("exp");
+                            // The spell list changes only on training: once a link, and on
+                            // the page's Refresh (#10).
+                            if spells_due {
+                                pacer.push("spells");
+                            }
                         }
                         if let Some(w) = &mut walker {
                             let fighting = combat.as_ref().is_some_and(|c| c.target().is_some());

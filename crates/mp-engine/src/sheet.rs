@@ -189,6 +189,20 @@ impl Experience {
 pub enum SheetPart {
     Status(Box<Status>),
     Inventory(Box<Inventory>),
+    /// The spells (or kai powers) it knows, from `spells` (#10).
+    Spells(Vec<KnownSpell>),
+}
+
+/// One row of `spells`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KnownSpell {
+    /// The level it's learnt at.
+    pub level: i64,
+    /// Its mana (or kai) cost.
+    pub mana: i64,
+    /// Its short name, the cast code (`mmis`).
+    pub short: String,
+    pub name: String,
 }
 
 /// The status display as far as it's come.
@@ -262,15 +276,48 @@ struct InventorySoFar {
 pub struct SheetReader {
     status: Option<StatusSoFar>,
     inventory: Option<InventorySoFar>,
+    /// The spell list as far as it's come: from its header until the prompt.
+    spells: Option<Vec<KnownSpell>>,
 }
 
 impl SheetReader {
     /// The next item the game sent; a part, once it's whole.
     pub fn on_item(&mut self, item: &Item) -> Option<SheetPart> {
+        if let Some(part) = self.on_spells(item) {
+            return Some(part);
+        }
         if let Some(part) = self.on_inventory(item) {
             return Some(part);
         }
         self.on_status(item)
+    }
+
+    fn on_spells(&mut self, item: &Item) -> Option<SheetPart> {
+        match item {
+            Item::Event(Event::SpellsHeader { .. }) => self.spells = Some(Vec::new()),
+            Item::Event(Event::SpellsNone { .. }) => {
+                self.spells = None;
+                return Some(SheetPart::Spells(Vec::new()));
+            }
+            Item::Event(Event::SpellRow {
+                level,
+                mana,
+                short,
+                name,
+            }) => {
+                if let Some(list) = self.spells.as_mut() {
+                    list.push(KnownSpell {
+                        level: *level,
+                        mana: *mana,
+                        short: short.clone(),
+                        name: name.clone(),
+                    });
+                }
+            }
+            Item::Prompt(_) => return self.spells.take().map(SheetPart::Spells),
+            _ => {}
+        }
+        None
     }
 
     fn on_status(&mut self, item: &Item) -> Option<SheetPart> {

@@ -139,6 +139,25 @@ event = "RefusesOffer"
 keys = ["refuses_offer", "refuses_offer_plain"]
 re = '^(?P<who>\S+) refuses your offer\.$'
 
+# ----- the spells sheet (#10) -----------------------------------------------------------
+
+[[pattern]]
+event = "SpellsHeader"
+keys = ["spells_header"]
+re = '^You have the following (?P<what>spells|powers):$'
+
+# `%3d   %-4d %4.4s  %-30.30s`: level, cost, cast code, name.
+[[pattern]]
+event = "SpellRow"
+keys = ["spell_row"]
+re = '^ *(?P<level>\d+)   (?P<mana>\d+) +(?P<short>\S{1,4})  (?P<name>\S(?:.*\S)?) *$'
+numbers = ["level", "mana"]
+
+[[pattern]]
+event = "SpellsNone"
+keys = ["spells_none"]
+re = '^You have no (?P<what>spells|powers)\.$'
+
 # A `list` row: the name in 29 columns, the quantity, then `<n> <coin name>` or `Free`,
 # and a flag in brackets for an item the buyer can't use. The coin's first word is enough.
 [[pattern]]

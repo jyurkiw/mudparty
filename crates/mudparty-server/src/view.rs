@@ -7,7 +7,9 @@ use mp_config::{Automation, CharacterConfig, PartyRole};
 
 use crate::findings::Finding;
 use crate::history::Position;
-use mp_engine::{AutoState, Inventory, Offline, Purchase, Report, SessionState, SheetPart, Status};
+use mp_engine::{
+    AutoState, Inventory, KnownSpell, Offline, Purchase, Report, SessionState, SheetPart, Status,
+};
 use mp_parse::{Rest, Vitals};
 use serde::Serialize;
 
@@ -106,6 +108,8 @@ pub struct CardSheet {
     pub held: Vec<Purchase>,
     /// What it carries as the party's banker to sell at the next shop that buys it (#100).
     pub to_sell: Vec<String>,
+    /// The spells (or kai powers) it knows, from `spells` (#10).
+    pub spells: Option<Vec<KnownSpell>>,
 }
 
 /// Experience, as the XP bar shows it.
@@ -409,6 +413,7 @@ impl Card {
                 self.sheet.coins_value = Some(i.coins.copper_value());
                 self.sheet.inventory = Some((**i).clone());
             }
+            Report::Sheet(SheetPart::Spells(list)) => self.sheet.spells = Some(list.clone()),
             Report::Fight { target, tier } => {
                 if target.is_some() && *target != self.target {
                     self.event(format!("fighting {}", target.as_deref().unwrap_or("")));

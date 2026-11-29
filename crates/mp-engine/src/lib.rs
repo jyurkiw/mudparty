@@ -40,8 +40,8 @@ pub use session::{
     SessionSpec, SessionState, StatlineStore, Upstream, spawn, spawn_seated,
 };
 pub use sheet::{
-    Coins, Encumbrance, Experience, Inventory, Magic, SheetItem, SheetPart, SheetReader, Stat,
-    Status,
+    Coins, Encumbrance, Experience, Inventory, KnownSpell, Magic, SheetItem, SheetPart,
+    SheetReader, Stat, Status,
 };
 pub use shop::{Carried, EquipState, Equipper, InventoryReader, parse_carried};
 pub use shopping::{Purchase, ShopSettings, Shopper};
