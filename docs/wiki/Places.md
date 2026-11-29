@@ -103,5 +103,8 @@ aliases:
 | `schema` | `1`. |
 | `area` | The area this file goes with. |
 | `aliases` | Your names, each naming a room by slug, game name or key (not by another alias). |
+| `avoid` | Rooms every walk keeps out of: the page's walks and every routine's, beside a routine's own `avoid`. Named as aliases are. A walk into an avoided room is refused, and says why. |
+
+The map writes to this file too ([Running the Server](Running-the-Server#map)). *Save as Go To* adds an alias, and *Avoid this room* adds a room to `avoid:`, or takes it off. Each changes only its own line, so your comments and the rest of the file stay as you wrote them. The server reads the files again afterwards, so the next walk uses the change.
 
 An alias that names no room is an error naming the file and the alias. Aliases are worth writing for any room a script uses whose slug is clumsy (`arena-2150`) or that lives in another area.

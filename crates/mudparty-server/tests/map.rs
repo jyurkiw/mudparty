@@ -150,6 +150,7 @@ async fn a_walking_bot_s_route_is_on_the_map_and_empties_on_arrival() {
             Order::Goto {
                 room: "1/2150".into(),
                 avoid: Vec::new(),
+                run: false,
             },
         )
         .unwrap();

@@ -107,6 +107,7 @@ impl Game {
             Order::Goto {
                 room: room.into(),
                 avoid: avoid.iter().map(|a| (*a).to_owned()).collect(),
+                run: false,
             },
         );
         assert!(r.is_ok(), "{r:?}");

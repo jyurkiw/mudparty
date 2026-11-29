@@ -152,6 +152,8 @@ function marks(overlays, names) {
     return out.get(t);
   };
   for (const l of overlays.lairs || []) at(l.key).ready_in = l.ready_in_secs;
+  // The local files' avoided rooms (#158), for every walk.
+  for (const k of overlays.avoided || []) at(k).avoid = true;
   for (const p of overlays.characters || []) {
     const who = names.indexOf(p.name);
     if (who < 0) continue;
@@ -163,8 +165,29 @@ function marks(overlays, names) {
   return out;
 }
 
+// The right-click menu on a room (#158): walking only with a character to walk.
+function menuItems(cell, ctx) {
+  const items = [];
+  if (ctx.follow) {
+    items.push({ id: "walk", label: `Walk ${ctx.follow} here` });
+    items.push({ id: "run", label: `Run ${ctx.follow} here (combat off)` });
+    items.push({ id: "destination", label: "Set as destination" });
+  }
+  items.push({ id: "center", label: "Center on this room" });
+  items.push({ id: "save", label: "Save as Go To…" });
+  items.push({ id: "avoid", label: ctx.avoided ? "Stop avoiding this room" : "Avoid this room" });
+  items.push({ id: "details", label: "Details" });
+  return items;
+}
+
+// Recent destinations: `key` first, once, at most `most` kept.
+function remember(list, key, most) {
+  const t = keyText(key);
+  return [key, ...list.filter((k) => keyText(k) !== t)].slice(0, most);
+}
+
 const MapLogic = {
   CELL, MIN_ZOOM, MAX_ZOOM, DELTA, project, unproject, zoomAbout, panBy, centerOn, keyText,
-  byKey, exitEnd, onLevel, needsLayout, tooltip, detailRows, isClick, OVERLAYS, timerText, marks,
+  byKey, exitEnd, onLevel, needsLayout, tooltip, detailRows, isClick, OVERLAYS, timerText, marks, menuItems, remember,
 };
 if (typeof module !== "undefined") module.exports = MapLogic;

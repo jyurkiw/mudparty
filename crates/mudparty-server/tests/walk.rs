@@ -108,6 +108,7 @@ impl Game {
             Order::Goto {
                 room: room.into(),
                 avoid: avoid.iter().map(|a| (*a).to_owned()).collect(),
+                run: false,
             },
         );
         assert!(r.is_ok(), "{r:?}");
@@ -222,6 +223,7 @@ async fn step8_orders_it_cant_carry_out_are_answered() {
             Order::Goto {
                 room: room.into(),
                 avoid: Vec::new(),
+                run: false,
             },
         );
         assert!(r.is_err(), "{room}: {r:?}");

@@ -63,6 +63,8 @@ pub struct Plan {
 pub struct Overlays {
     pub lairs: Vec<LairClock>,
     pub characters: Vec<Plan>,
+    /// The rooms the local places files say every walk keeps out of (#158).
+    pub avoided: Vec<(u32, u32)>,
 }
 
 /// The map around one room.

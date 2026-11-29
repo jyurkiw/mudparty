@@ -34,7 +34,10 @@
 //! - `GET /rooms?q=<text>`: rooms matching a name or key, and `GET /room?key=<map>/<room>`:
 //!   one room's details, its exits named, its shop and lair (#157);
 //! - `GET /overlays`: lair clocks and each running bot's circuit, camp, rest and avoided
-//!   rooms, for the map's overlays (#70).
+//!   rooms, for the map's overlays (#70);
+//! - `POST /place`: save a room as a named place, or avoid it, in its area's local places
+//!   file (#158); `GET /places`: the saved names; `GET /route?from=&to=`: a walk's rooms,
+//!   for the map's preview.
 //!
 //! There is no login, so the page is served on loopback only.
 
@@ -100,6 +103,19 @@ pub async fn serve(server: Arc<Server>, addr: SocketAddr) -> anyhow::Result<Sock
         )
         .route("/map", get(map))
         .route("/rooms", get(rooms))
+        .route("/place", axum::routing::post(place))
+        .route("/route", get(route))
+        .route(
+            "/places",
+            get(|State(server): State<Arc<Server>>| async move {
+                let list: Vec<Value> = server
+                    .saved_places()
+                    .into_iter()
+                    .map(|(area, name, key)| json!({"area": area, "name": name, "key": key}))
+                    .collect();
+                axum::Json(list).into_response()
+            }),
+        )
         .route(
             "/overlays",
             get(|State(server): State<Arc<Server>>| async move {
@@ -155,6 +171,50 @@ async fn rooms(
 ) -> Response {
     let text = q.get("q").map(String::as_str).unwrap_or("");
     axum::Json(server.find_rooms(text, 20)).into_response()
+}
+
+/// `POST /place` (#158): `{ "action": "save", "key": "1/2141", "name": "shop" }` saves a
+/// room as a named place; `{ "action": "avoid", "key": ... }` avoids it, or stops avoiding
+/// it. Answers `{ "ok", "message", "avoided" }`.
+async fn place(State(server): State<Arc<Server>>, axum::Json(body): axum::Json<Value>) -> Response {
+    let key = body["key"].as_str().and_then(|f| {
+        let (m, r) = f.split_once('/')?;
+        Some((m.trim().parse::<u32>().ok()?, r.trim().parse::<u32>().ok()?))
+    });
+    let Some(key) = key else {
+        return axum::Json(json!({"ok": false, "message": "key=<map>/<room>"})).into_response();
+    };
+    let answer = match body["action"].as_str() {
+        Some("save") => server
+            .save_place(body["name"].as_str().unwrap_or("").trim(), key)
+            .map(|m| json!({"ok": true, "message": m})),
+        Some("avoid") => server.toggle_avoid(key).map(|on| {
+            json!({"ok": true, "avoided": on, "message": if on { "avoided" } else { "no longer avoided" }})
+        }),
+        _ => Err("action is save or avoid".to_owned()),
+    };
+    axum::Json(answer.unwrap_or_else(|e| json!({"ok": false, "message": e}))).into_response()
+}
+
+/// `GET /route?from=<map>/<room>&to=<map>/<room>` (#158): the rooms a walk would go through,
+/// for the map's preview; `{ "rooms": [...] }` or `{ "error": ... }`.
+async fn route(
+    State(server): State<Arc<Server>>,
+    Query(q): Query<std::collections::BTreeMap<String, String>>,
+) -> Response {
+    let key = |name: &str| {
+        q.get(name).and_then(|f| {
+            let (m, r) = f.split_once('/')?;
+            Some((m.trim().parse::<u32>().ok()?, r.trim().parse::<u32>().ok()?))
+        })
+    };
+    let (Some(from), Some(to)) = (key("from"), key("to")) else {
+        return axum::Json(json!({"error": "from=<map>/<room>&to=<map>/<room>"})).into_response();
+    };
+    match server.route_preview(from, to) {
+        Ok(rooms) => axum::Json(json!({"rooms": rooms})).into_response(),
+        Err(e) => axum::Json(json!({"error": e})).into_response(),
+    }
 }
 
 /// `GET /room?key=<map>/<room>` (#157): what the room details panel shows.
