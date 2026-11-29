@@ -188,8 +188,57 @@ function remember(list, key, most) {
   return [key, ...list.filter((k) => keyText(k) !== t)].slice(0, most);
 }
 
+// Building a routine on the map (#71): a loop's waypoints, a circuit's lairs, a rest.
+function newBuild() {
+  return { name: "", waypoints: [], lairs: [], rest: null };
+}
+
+function addWaypoint(b, key) {
+  return { ...b, waypoints: [...b.waypoints, { key, command: "", delay: 0, no_rest: false }] };
+}
+
+// Waypoint `i` moved by `by` (-1 up, 1 down), staying in the list.
+function moveWaypoint(b, i, by) {
+  const j = i + by;
+  if (j < 0 || j >= b.waypoints.length) return b;
+  const w = [...b.waypoints];
+  [w[i], w[j]] = [w[j], w[i]];
+  return { ...b, waypoints: w };
+}
+
+function dropWaypoint(b, i) {
+  return { ...b, waypoints: b.waypoints.filter((_, k) => k !== i) };
+}
+
+// A lair in the circuit, or out of it if it was.
+function toggleLair(b, key) {
+  const t = keyText(key);
+  const on = b.lairs.some((k) => keyText(k) === t);
+  return { ...b, lairs: on ? b.lairs.filter((k) => keyText(k) !== t) : [...b.lairs, key] };
+}
+
+// The walks a loop makes, waypoint to waypoint and round to the first again.
+function legs(b) {
+  const w = b.waypoints.map((x) => x.key);
+  if (w.length < 2) return [];
+  return w.map((k, i) => [k, w[(i + 1) % w.length]]);
+}
+
+// What `POST /routine` is sent.
+function buildBody(b, overwrite) {
+  return {
+    name: b.name,
+    waypoints: b.waypoints.map((w) => ({ key: w.key, command: w.command || null, delay: Number(w.delay) || 0,
+                                         no_rest: !!w.no_rest })),
+    lairs: b.lairs,
+    rest: b.rest,
+    overwrite,
+  };
+}
+
 const MapLogic = {
   CELL, MIN_ZOOM, MAX_ZOOM, DELTA, project, unproject, zoomAbout, panBy, centerOn, keyText,
-  byKey, exitEnd, onLevel, needsLayout, tooltip, detailRows, isClick, OVERLAYS, timerText, marks, menuItems, remember,
+  byKey, exitEnd, onLevel, needsLayout, tooltip, detailRows, isClick, OVERLAYS, timerText, marks, menuItems, remember, newBuild, addWaypoint, moveWaypoint, dropWaypoint, toggleLair, legs,
+  buildBody,
 };
 if (typeof module !== "undefined") module.exports = MapLogic;

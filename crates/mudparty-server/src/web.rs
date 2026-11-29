@@ -35,6 +35,8 @@
 //!   one room's details, its exits named, its shop and lair (#157);
 //! - `GET /overlays`: lair clocks and each running bot's circuit, camp, rest and avoided
 //!   rooms, for the map's overlays (#70);
+//! - `POST /routine`: save a routine built on the map (#71): `{ name, waypoints: [{ key,
+//!   command, delay, no_rest }], lairs, rest: { key, hp_below }, overwrite }`;
 //! - `POST /place`: save a room as a named place, or avoid it, in its area's local places
 //!   file (#158); `GET /places`: the saved names; `GET /route?from=&to=`: a walk's rooms,
 //!   for the map's preview.
@@ -104,6 +106,19 @@ pub async fn serve(server: Arc<Server>, addr: SocketAddr) -> anyhow::Result<Sock
         .route("/map", get(map))
         .route("/rooms", get(rooms))
         .route("/place", axum::routing::post(place))
+        .route(
+            "/routine",
+            axum::routing::post(
+                |State(server): State<Arc<Server>>,
+                 axum::Json(b): axum::Json<crate::BuiltRoutine>| async move {
+                    let answer = match server.save_routine(&b) {
+                        Ok(m) => json!({"ok": true, "message": m}),
+                        Err(e) => json!({"ok": false, "message": e}),
+                    };
+                    axum::Json(answer).into_response()
+                },
+            ),
+        )
         .route("/route", get(route))
         .route(
             "/places",

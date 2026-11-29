@@ -186,3 +186,48 @@ test("recent destinations keep the last few, newest first, once each", () => {
   r = M.remember(r, [1, 4], 3);
   assert.deepEqual(r, [[1, 4], [1, 3], [1, 1]]);
 });
+
+// Building a routine on the map (#71).
+test("waypoints are added in order, moved and taken off", () => {
+  let b = M.newBuild();
+  b = M.addWaypoint(b, [1, 1]);
+  b = M.addWaypoint(b, [1, 2]);
+  b = M.addWaypoint(b, [1, 3]);
+  assert.deepEqual(b.waypoints.map((w) => w.key[1]), [1, 2, 3]);
+  b = M.moveWaypoint(b, 2, -1);
+  assert.deepEqual(b.waypoints.map((w) => w.key[1]), [1, 3, 2]);
+  b = M.moveWaypoint(b, 0, -1);
+  assert.deepEqual(b.waypoints.map((w) => w.key[1]), [1, 3, 2], "the first can't go up");
+  b = M.dropWaypoint(b, 1);
+  assert.deepEqual(b.waypoints.map((w) => w.key[1]), [1, 2]);
+});
+
+test("the legs to preview go round to the first again", () => {
+  let b = M.newBuild();
+  assert.deepEqual(M.legs(b), []);
+  b = M.addWaypoint(b, [1, 1]);
+  assert.deepEqual(M.legs(b), [], "one waypoint: no walk");
+  b = M.addWaypoint(b, [1, 2]);
+  b = M.addWaypoint(b, [1, 3]);
+  assert.deepEqual(M.legs(b), [[[1, 1], [1, 2]], [[1, 2], [1, 3]], [[1, 3], [1, 1]]]);
+});
+
+test("a lair goes in the circuit once, and the body says what to save", () => {
+  let b = M.newBuild();
+  b = M.addWaypoint(b, [1, 1]);
+  b.waypoints[0].command = "search";
+  b.waypoints[0].delay = 2;
+  b = M.toggleLair(b, [1, 9]);
+  b = M.toggleLair(b, [1, 9]);
+  assert.deepEqual(b.lairs, [], "twice: off again");
+  b = M.toggleLair(b, [1, 9]);
+  b.rest = { key: [1, 5], hp_below: 50 };
+  b.name = "my-loop";
+  assert.deepEqual(M.buildBody(b, false), {
+    name: "my-loop",
+    waypoints: [{ key: [1, 1], command: "search", delay: 2, no_rest: false }],
+    lairs: [[1, 9]],
+    rest: { key: [1, 5], hp_below: 50 },
+    overwrite: false,
+  });
+});
