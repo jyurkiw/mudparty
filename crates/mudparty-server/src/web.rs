@@ -32,7 +32,9 @@
 //! - `GET /map?from=<map>/<room>&radius=<n>`: the map around a room (#69, design §18.2), the
 //!   rooms laid out on a grid with their exits, names, shops and lairs, as JSON;
 //! - `GET /rooms?q=<text>`: rooms matching a name or key, and `GET /room?key=<map>/<room>`:
-//!   one room's details, its exits named, its shop and lair (#157).
+//!   one room's details, its exits named, its shop and lair (#157);
+//! - `GET /overlays`: lair clocks and each running bot's circuit, camp, rest and avoided
+//!   rooms, for the map's overlays (#70).
 //!
 //! There is no login, so the page is served on loopback only.
 
@@ -98,6 +100,12 @@ pub async fn serve(server: Arc<Server>, addr: SocketAddr) -> anyhow::Result<Sock
         )
         .route("/map", get(map))
         .route("/rooms", get(rooms))
+        .route(
+            "/overlays",
+            get(|State(server): State<Arc<Server>>| async move {
+                axum::Json(server.overlays()).into_response()
+            }),
+        )
         .route("/room", get(room))
         .route(
             "/map.js",

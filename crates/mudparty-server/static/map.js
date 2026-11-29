@@ -87,6 +87,7 @@ function tooltip(c) {
   const lines = [c.name || "(unnamed room)", keyText(c.key), `exits: ${exits.join(", ") || "none"}`];
   if (c.shop) lines.push(`shop: ${c.shop}`);
   if (c.lair) lines.push(`lair: respawns ${c.lair}`);
+  if (c.boss) lines.push(`stands here: ${c.boss}`);
   if (c.room_spell) lines.push(`room spell: #${c.room_spell}`);
   return lines.join("\n");
 }
@@ -120,8 +121,50 @@ function isClick(a, b) {
   return Math.abs(a.x - b.x) + Math.abs(a.y - b.y) <= 4;
 }
 
+// The overlays (#70): each can be turned off, and each has a legend line.
+const OVERLAYS = [
+  { id: "shops", label: "Shops", legend: "blue: a shop", on: true },
+  { id: "banks", label: "Banks", legend: "gold: a bank", on: true },
+  { id: "trainers", label: "Trainers", legend: "purple: a trainer", on: true },
+  { id: "lairs", label: "Lairs and timers", legend: "red edge: a lair, with the time until it fills again", on: true },
+  { id: "keepers", label: "Who stands there", legend: "white corner: a named monster stands here (a shopkeeper, a guard, a boss)", on: true },
+  { id: "avoided", label: "Avoided rooms", legend: "red cross: a running bot's walks keep out", on: true },
+  { id: "circuits", label: "Circuits, camps and rests", legend: "numbers: a bot's circuit in order; c: where it camps; z: where it rests", on: true },
+  { id: "gates", label: "Level gates", legend: "orange exit: only some levels may pass", on: true },
+  { id: "teleports", label: "Teleports and map changes", legend: "violet exit: to another map", on: true },
+];
+
+// A lair's time left: `ready`, or minutes and seconds; none when its respawn isn't known.
+function timerText(secs) {
+  if (secs == null) return null;
+  if (secs <= 0) return "ready";
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+}
+
+// Each room's marks from `GET /overlays`, by `map/room`: `ready_in` for a lair's clock,
+// `circuit` ({ who, n }: the character's index in `names`, and the lair's place in its
+// circuit), `camp` and `rest` (characters' indexes), `avoid`.
+function marks(overlays, names) {
+  const out = new Map();
+  const at = (k) => {
+    const t = keyText(k);
+    if (!out.has(t)) out.set(t, { circuit: [], camp: [], rest: [], avoid: false });
+    return out.get(t);
+  };
+  for (const l of overlays.lairs || []) at(l.key).ready_in = l.ready_in_secs;
+  for (const p of overlays.characters || []) {
+    const who = names.indexOf(p.name);
+    if (who < 0) continue;
+    p.circuit.forEach((k, i) => at(k).circuit.push({ who, n: i + 1 }));
+    if (p.camp) at(p.camp).camp.push(who);
+    if (p.rest) at(p.rest).rest.push(who);
+    for (const k of p.avoid) at(k).avoid = true;
+  }
+  return out;
+}
+
 const MapLogic = {
   CELL, MIN_ZOOM, MAX_ZOOM, DELTA, project, unproject, zoomAbout, panBy, centerOn, keyText,
-  byKey, exitEnd, onLevel, needsLayout, tooltip, detailRows, isClick,
+  byKey, exitEnd, onLevel, needsLayout, tooltip, detailRows, isClick, OVERLAYS, timerText, marks,
 };
 if (typeof module !== "undefined") module.exports = MapLogic;
