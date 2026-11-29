@@ -413,7 +413,7 @@ impl Card {
                 self.sheet.coins_value = Some(i.coins.copper_value());
                 self.sheet.inventory = Some((**i).clone());
             }
-            Report::Sheet(SheetPart::Spells(list)) => self.sheet.spells = Some(list.clone()),
+            Report::Sheet(SheetPart::Spells { list }) => self.sheet.spells = Some(list.clone()),
             Report::Fight { target, tier } => {
                 if target.is_some() && *target != self.target {
                     self.event(format!("fighting {}", target.as_deref().unwrap_or("")));

@@ -5,13 +5,14 @@
 //!
 //! It also keeps each character's own statline while a bot has its own set (#34), so it
 //! survives a crash and is put back on the next clean logoff, and when each lair was last
-//! cleared (#67), so a circuit's clocks survive a restart.
+//! cleared (#67), so a circuit's clocks survive a restart, and each character's sheet parts as
+//! last read (#10), so a card shows its sheet before the character logs in.
 
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use mp_engine::{LairClocks, StatlineStore};
+use mp_engine::{LairClocks, SheetPart, StatlineStore};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
@@ -60,6 +61,13 @@ impl History {
                 original TEXT NOT NULL,
                 saved_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS sheets (
+                character TEXT NOT NULL,
+                part TEXT NOT NULL,
+                json TEXT NOT NULL,
+                saved_at TEXT NOT NULL,
+                PRIMARY KEY (character, part)
+            );
             CREATE TABLE IF NOT EXISTS lairs (
                 map INTEGER NOT NULL,
                 room INTEGER NOT NULL,
@@ -90,6 +98,38 @@ impl History {
     }
 
     /// The last position on `character`'s record.
+    /// Keeps a sheet part (#10), in place of the one kept before.
+    pub fn save_sheet(&self, character: &str, part: &SheetPart) -> rusqlite::Result<()> {
+        let kind = match part {
+            SheetPart::Status(_) => "status",
+            SheetPart::Inventory(_) => "inventory",
+            SheetPart::Spells { .. } => "spells",
+        };
+        let json = serde_json::to_string(part).expect("a sheet part serializes");
+        self.0.lock().expect("history lock").execute(
+            "INSERT INTO sheets (character, part, json, saved_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (character, part) DO UPDATE SET json = ?3, saved_at = ?4",
+            params![character, kind, json, jiff::Timestamp::now().to_string()],
+        )?;
+        Ok(())
+    }
+
+    /// The sheet parts kept for `character`. A part that no longer reads (from an older
+    /// mudparty) is left out: the next one read takes its place.
+    pub fn sheets(&self, character: &str) -> Vec<SheetPart> {
+        let db = self.0.lock().expect("history lock");
+        let Ok(mut q) = db.prepare("SELECT json FROM sheets WHERE character = ?1 ORDER BY part")
+        else {
+            return Vec::new();
+        };
+        let Ok(rows) = q.query_map(params![character], |r| r.get::<_, String>(0)) else {
+            return Vec::new();
+        };
+        rows.flatten()
+            .filter_map(|j| serde_json::from_str(&j).ok())
+            .collect()
+    }
+
     pub fn last(&self, character: &str) -> Option<Position> {
         self.0
             .lock()
