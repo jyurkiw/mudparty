@@ -91,8 +91,37 @@ function tooltip(c) {
   return lines.join("\n");
 }
 
+const DIR_WORDS = {
+  n: "north", s: "south", e: "east", w: "west", ne: "northeast", nw: "northwest",
+  se: "southeast", sw: "southwest", u: "up", d: "down",
+};
+
+// The room details panel's rows (#157), from `GET /room`: each a label and its text, or its
+// items for a list. A part the room hasn't (a shop, a lair) has no row.
+function detailRows(d) {
+  const rows = [{ label: "room", text: d.name }];
+  rows.push({ label: "key", text: keyText(d.key) + (d.area ? ` · ${d.area}:${d.slug}` : "") });
+  rows.push({ label: "exits", items: d.exits.map((e) => {
+    const where = e.to_name ? `${e.to_name} (${keyText(e.to)})` : keyText(e.to);
+    return `${DIR_WORDS[e.dir] || e.dir}: ${where}` + (e.kind && e.kind !== "normal" ? ` (${e.kind})` : "");
+  }) });
+  if (d.shop) {
+    const sells = d.shop.sells.length ? `: ${d.shop.sells.join(", ")}` : "";
+    const trains = d.shop.trains ? ` · trains ${d.shop.trains}` : "";
+    rows.push({ label: "shop", text: `${d.shop.name || "shop"} (${d.shop.kind})${sells}${trains}` });
+  }
+  if (d.lair) rows.push({ label: "lair", text: `${d.lair.monsters.join(", ")} · respawns ${d.lair.respawn}` });
+  if (d.room_spell) rows.push({ label: "room spell", text: d.room_spell });
+  return rows;
+}
+
+// Whether a press from `a` to `b` (screen points) was a click: it barely moved.
+function isClick(a, b) {
+  return Math.abs(a.x - b.x) + Math.abs(a.y - b.y) <= 4;
+}
+
 const MapLogic = {
   CELL, MIN_ZOOM, MAX_ZOOM, DELTA, project, unproject, zoomAbout, panBy, centerOn, keyText,
-  byKey, exitEnd, onLevel, needsLayout, tooltip,
+  byKey, exitEnd, onLevel, needsLayout, tooltip, detailRows, isClick,
 };
 if (typeof module !== "undefined") module.exports = MapLogic;

@@ -82,6 +82,118 @@ pub fn build(gd: &GameData, places: &Places, from: (u32, u32), radius: u32) -> M
     }
 }
 
+/// A room found by a search (#157).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RoomHit {
+    pub key: (u32, u32),
+    pub name: String,
+    /// The compiled area it's in, if any.
+    pub area: Option<String>,
+}
+
+/// One exit, for the room details panel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DetailExit {
+    pub dir: &'static str,
+    pub to: (u32, u32),
+    pub to_name: Option<String>,
+    pub kind: String,
+}
+
+/// Everything the room details panel shows (#157).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RoomDetails {
+    pub key: (u32, u32),
+    pub name: String,
+    pub area: Option<String>,
+    pub slug: Option<String>,
+    pub exits: Vec<DetailExit>,
+    pub shop: Option<mp_data::places::ShopFacts>,
+    pub lair: Option<mp_data::places::LairFacts>,
+    /// The room spell's name, when it has one.
+    pub room_spell: Option<String>,
+}
+
+const DIRS: [&str; 10] = ["n", "s", "e", "w", "ne", "nw", "se", "sw", "u", "d"];
+
+fn key_of(text: &str) -> Option<(u32, u32)> {
+    let (m, r) = text.trim().split_once('/')?;
+    Some((m.trim().parse().ok()?, r.trim().parse().ok()?))
+}
+
+/// Rooms matching `text`: a key (`1/2150`) finds its room, anything else rooms with it in
+/// their names, map 1's first.
+pub fn find(gd: &GameData, places: &Places, text: &str, limit: usize) -> Vec<RoomHit> {
+    let area = |k: (u32, u32)| places.facts(k).map(|f| f.area);
+    if let Some(k) = key_of(text) {
+        return gd
+            .room(k.0.into(), k.1.into())
+            .ok()
+            .flatten()
+            .map(|r| RoomHit {
+                key: k,
+                name: r.name,
+                area: area(k),
+            })
+            .into_iter()
+            .collect();
+    }
+    if text.trim().is_empty() {
+        return Vec::new();
+    }
+    gd.rooms_named(text, limit)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(m, r, name)| {
+            let k = (u32::try_from(m).ok()?, u32::try_from(r).ok()?);
+            Some(RoomHit {
+                key: k,
+                name,
+                area: area(k),
+            })
+        })
+        .collect()
+}
+
+/// A room's details: none for a room the game data hasn't.
+pub fn details(gd: &GameData, places: &Places, key: (u32, u32)) -> Option<RoomDetails> {
+    let room = gd.room(key.0.into(), key.1.into()).ok()??;
+    let facts = places.facts(key);
+    let exits = gd
+        .exits(key.0.into(), key.1.into())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e.to_room > 0)
+        .filter_map(|e| {
+            let to = (
+                u32::try_from(e.to_map).ok()?,
+                u32::try_from(e.to_room).ok()?,
+            );
+            Some(DetailExit {
+                dir: DIRS.get(usize::from(e.dir)).copied()?,
+                to,
+                to_name: gd.room(e.to_map, e.to_room).ok().flatten().map(|r| r.name),
+                kind: exit_kind_name(e.exit_type),
+            })
+        })
+        .collect();
+    let room_spell = (room.roomspell > 0)
+        .then(|| gd.spells().ok())
+        .flatten()
+        .and_then(|all| all.into_iter().find(|s| s.number == room.roomspell))
+        .map(|s| s.name);
+    Some(RoomDetails {
+        key,
+        name: room.name,
+        area: facts.as_ref().map(|f| f.area.clone()),
+        slug: facts.as_ref().map(|f| f.slug.clone()),
+        exits,
+        shop: facts.as_ref().and_then(|f| f.shop.clone()),
+        lair: facts.and_then(|f| f.lair),
+        room_spell,
+    })
+}
+
 /// Layouts already made, by origin and radius, so a page following a walk doesn't lay out
 /// the same rooms again each step.
 #[derive(Debug, Default)]

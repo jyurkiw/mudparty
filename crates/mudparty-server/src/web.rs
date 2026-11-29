@@ -30,7 +30,9 @@
 //! - `/editor.js`, the editor's logic (#111), `/bars.js`, the HP and MP bars' (#96), and
 //!   `/map.js`, the map's (#69), apart from the page so Node can test them;
 //! - `GET /map?from=<map>/<room>&radius=<n>`: the map around a room (#69, design §18.2), the
-//!   rooms laid out on a grid with their exits, names, shops and lairs, as JSON.
+//!   rooms laid out on a grid with their exits, names, shops and lairs, as JSON;
+//! - `GET /rooms?q=<text>`: rooms matching a name or key, and `GET /room?key=<map>/<room>`:
+//!   one room's details, its exits named, its shop and lair (#157).
 //!
 //! There is no login, so the page is served on loopback only.
 
@@ -95,6 +97,8 @@ pub async fn serve(server: Arc<Server>, addr: SocketAddr) -> anyhow::Result<Sock
             }),
         )
         .route("/map", get(map))
+        .route("/rooms", get(rooms))
+        .route("/room", get(room))
         .route(
             "/map.js",
             get(|| async {
@@ -133,6 +137,33 @@ async fn map(
     match server.map(from, radius) {
         Some(view) => axum::Json(&*view).into_response(),
         None => (StatusCode::NOT_FOUND, "no game data to draw the map from").into_response(),
+    }
+}
+
+/// `GET /rooms?q=<text>` (#157): rooms matching a name or a key, at most 20.
+async fn rooms(
+    State(server): State<Arc<Server>>,
+    Query(q): Query<std::collections::BTreeMap<String, String>>,
+) -> Response {
+    let text = q.get("q").map(String::as_str).unwrap_or("");
+    axum::Json(server.find_rooms(text, 20)).into_response()
+}
+
+/// `GET /room?key=<map>/<room>` (#157): what the room details panel shows.
+async fn room(
+    State(server): State<Arc<Server>>,
+    Query(q): Query<std::collections::BTreeMap<String, String>>,
+) -> Response {
+    let key = q.get("key").and_then(|f| {
+        let (m, r) = f.split_once('/')?;
+        Some((m.trim().parse().ok()?, r.trim().parse().ok()?))
+    });
+    let Some(key) = key else {
+        return (StatusCode::BAD_REQUEST, "key=<map>/<room>").into_response();
+    };
+    match server.room_details(key) {
+        Some(d) => axum::Json(d).into_response(),
+        None => (StatusCode::NOT_FOUND, "no such room").into_response(),
     }
 }
 

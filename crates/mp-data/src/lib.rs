@@ -891,6 +891,37 @@ impl GameData {
     }
 
     /// The rooms with MegaMud hash `hash`, as `(map, room)`.
+    /// Rooms whose name has `text` in it, ignoring case, map 1's first, at most `limit`
+    /// (#157): `(map, room, name)`.
+    pub fn rooms_named(
+        &self,
+        text: &str,
+        limit: usize,
+    ) -> Result<Vec<(i64, i64, String)>, DataError> {
+        let e = err(&self.path);
+        let like = format!(
+            "%{}%",
+            text.trim()
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        );
+        let mut q = self
+            .conn
+            .prepare(
+                "SELECT map, room, name FROM rooms WHERE name LIKE ?1 ESCAPE '\\'
+                 ORDER BY map <> 1, map, name, room LIMIT ?2",
+            )
+            .map_err(&e)?;
+        q.query_map(
+            params![like, i64::try_from(limit).unwrap_or(i64::MAX)],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(&e)?
+        .collect::<Result<_, _>>()
+        .map_err(&e)
+    }
+
     pub fn rooms_by_mm_hash(&self, hash: &str) -> Result<Vec<(i64, i64)>, DataError> {
         let e = err(&self.path);
         let mut q = self

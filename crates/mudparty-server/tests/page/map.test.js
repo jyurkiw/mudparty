@@ -96,3 +96,32 @@ test("a room's tooltip names it, its key, its exits and its shop or lair", () =>
   assert.match(t, /shop: specific/);
   assert.match(t, /lair: respawns 2m/);
 });
+
+// The room details panel (#157), from `GET /room`.
+const details = {
+  key: [1, 2141], name: "Newhaven, Weapons Shop", area: "newhaven", slug: "weapons-shop",
+  exits: [{ dir: "s", to: [1, 2140], to_name: "Newhaven, Village Entrance", kind: "normal" },
+          { dir: "u", to: [1, 9], to_name: null, kind: "door" }],
+  shop: { name: "Newhaven Arms", kind: "specific", sells: ["quarterstaff", "club"], trains: null },
+  lair: null, room_spell: null,
+};
+
+test("the details panel names the room, its exits and what its shop sells", () => {
+  const rows = M.detailRows(details);
+  const row = (label) => rows.find((r) => r.label === label);
+  assert.equal(row("room").text, "Newhaven, Weapons Shop");
+  assert.equal(row("key").text, "1/2141 · newhaven:weapons-shop");
+  assert.deepEqual(row("exits").items, ["south: Newhaven, Village Entrance (1/2140)", "up: 1/9 (door)"]);
+  assert.equal(row("shop").text, "Newhaven Arms (specific): quarterstaff, club");
+  assert.equal(row("lair"), undefined, "no lair, no row");
+});
+
+test("a lair's row names its monsters and respawn", () => {
+  const rows = M.detailRows({ ...details, shop: null, lair: { monsters: ["cave bear"], respawn: "4m" } });
+  assert.equal(rows.find((r) => r.label === "lair").text, "cave bear · respawns 4m");
+});
+
+test("a press that barely moves is a click, not a drag", () => {
+  assert.equal(M.isClick({ x: 10, y: 10 }, { x: 12, y: 11 }), true);
+  assert.equal(M.isClick({ x: 10, y: 10 }, { x: 30, y: 10 }), false);
+});

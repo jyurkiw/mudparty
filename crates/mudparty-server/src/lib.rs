@@ -798,6 +798,21 @@ impl Server {
         Some(view)
     }
 
+    /// Rooms matching `text` (#157): a key finds its room, anything else rooms with it in
+    /// their names; none without game data.
+    pub fn find_rooms(&self, text: &str, limit: usize) -> Vec<map::RoomHit> {
+        let gd = self.gamedata.lock().expect("gamedata lock");
+        gd.as_ref()
+            .map(|gd| map::find(gd, &self.places, text, limit))
+            .unwrap_or_default()
+    }
+
+    /// What the room details panel shows of a room (#157).
+    pub fn room_details(&self, key: (u32, u32)) -> Option<map::RoomDetails> {
+        let gd = self.gamedata.lock().expect("gamedata lock");
+        map::details(gd.as_ref()?, &self.places, key)
+    }
+
     /// Everything bots do, from now on.
     pub fn subscribe(&self) -> broadcast::Receiver<BotEvent> {
         self.events.subscribe()

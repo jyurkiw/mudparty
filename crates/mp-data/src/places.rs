@@ -825,12 +825,41 @@ struct Found {
     sells: Vec<String>,
     /// A lair's respawn as the file writes it (`2m`, `server default`).
     lair_respawn: Option<String>,
+    /// A lair's monsters (#157).
+    lair_monsters: Vec<String>,
+    /// Its shop's name (#157).
+    shop_name: Option<String>,
     /// Where its exits lead, as the file writes them, by direction word.
     exits: Vec<String>,
     /// A training shop's class: `any class`, or the class's name.
     trains: Option<String>,
     /// Its shop's kind (`weapons`, `general`, `bank`, ...), if it's a shop.
     shop_kind: Option<String>,
+}
+
+/// What the compiled room files say of a room (#157).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RoomFacts {
+    pub area: String,
+    pub slug: String,
+    pub shop: Option<ShopFacts>,
+    pub lair: Option<LairFacts>,
+}
+
+/// A room's shop, as its room file writes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ShopFacts {
+    pub name: String,
+    pub kind: String,
+    pub sells: Vec<String>,
+    pub trains: Option<String>,
+}
+
+/// A room's lair, as its room file writes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LairFacts {
+    pub monsters: Vec<String>,
+    pub respawn: String,
 }
 
 /// Every area in a `places/` folder, with the local files' aliases, for naming rooms
@@ -879,7 +908,13 @@ impl Places {
                     name: room.name,
                     trains: room.shop.as_ref().and_then(|s| s.trains.clone()),
                     shop_kind: room.shop.as_ref().map(|s| s.kind.clone()),
+                    shop_name: room.shop.as_ref().map(|s| s.name.clone()),
                     sells: room.shop.map(|s| s.sells).unwrap_or_default(),
+                    lair_monsters: room
+                        .lair
+                        .as_ref()
+                        .map(|l| l.monsters.clone())
+                        .unwrap_or_default(),
                     lair_respawn: room.lair.map(|l| l.respawn),
                     exits: room
                         .exits
@@ -943,6 +978,26 @@ impl Places {
             .iter()
             .find(|f| f.key == key)
             .map_or(&[], |f| f.sells.as_slice())
+    }
+
+    /// What the compiled room files say of a room (#157): its area and slug, its shop and its
+    /// lair; none for a room no compiled area has.
+    pub fn facts(&self, key: (u32, u32)) -> Option<RoomFacts> {
+        let f = self.rooms.iter().find(|f| f.key == key)?;
+        Some(RoomFacts {
+            area: f.area.clone(),
+            slug: f.slug.clone(),
+            shop: f.shop_kind.as_ref().map(|kind| ShopFacts {
+                name: f.shop_name.clone().unwrap_or_default(),
+                kind: kind.clone(),
+                sells: f.sells.clone(),
+                trains: f.trains.clone(),
+            }),
+            lair: f.lair_respawn.as_ref().map(|respawn| LairFacts {
+                monsters: f.lair_monsters.clone(),
+                respawn: respawn.clone(),
+            }),
+        })
     }
 
     /// The kind of a room's shop (`weapons`, `general`, `bank`, `training`, ...); none for a
