@@ -162,6 +162,17 @@
           },
           "type": "array"
         },
+        "flee_below": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Amount"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Below this HP while under attack, step out of the room (#16): the way the bot came,\nor an obvious exit. No new fight starts while HP is below it. None by default."
+        },
         "melee": {
           "$ref": "#/$defs/Melee",
           "default": "none"

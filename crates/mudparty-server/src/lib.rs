@@ -522,6 +522,7 @@ impl Server {
             by_level: c.combat.by_level.clone(),
             spell_facts,
             routine,
+            flee_below: c.combat.flee_below,
         })
     }
 

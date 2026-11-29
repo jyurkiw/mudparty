@@ -1771,7 +1771,9 @@ Each item is an issue in the **Later** milestone (#15–#24).
 
 - **A log-file web interface**: browse, tail and filter each character's streams, and open
   snapshots, from the web page.
-- A low-HP escape (`flee_below`, hang-up).
+- A low-HP escape (`flee_below`, hang-up). *Built (#16):* `combat.flee_below`; below it and
+  under attack the bot steps out (the way it came, else each obvious exit in turn), starts
+  no new fight while low (`Combat::set_fleeing`), and asks `/room` where it landed.
 - The Avenger's `VANISH`.
 - Walking paths and loops (they are stored and translated in step 1, not walked).
 - Live `/room` checks for path import ambiguity.

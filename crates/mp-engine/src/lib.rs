@@ -4,6 +4,7 @@
 mod bank;
 mod capture;
 mod combat;
+mod flee;
 mod give;
 mod history;
 mod login;
@@ -21,6 +22,7 @@ mod walk;
 pub use bank::{BankRun, BankSettings};
 pub use capture::{Captured, Capturer};
 pub use combat::{AllyHp, Combat, CombatSettings, SpellFacts};
+pub use flee::Flee;
 pub use give::{GiveSettings, Giver};
 pub use history::{HistLine, HistoryFilter};
 pub use login::{Login, LoginAction, LoginFailure, LoginSettings, ScriptStep};

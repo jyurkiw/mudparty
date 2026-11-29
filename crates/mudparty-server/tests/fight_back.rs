@@ -113,3 +113,94 @@ async fn a_bot_with_only_fight_back_fights_what_attacks_it() {
     server.shutdown().await;
     sm.stop().await.unwrap();
 }
+
+// The low-HP escape (#16): below `flee_below` and attacked, it steps out of the arena.
+#[tokio::test(flavor = "multi_thread")]
+async fn below_flee_below_and_attacked_it_steps_out() {
+    let sm = StockSilvermere::start(
+        &[StockChar {
+            room: 2150,
+            ..StockChar::new("Ermias", "Warrior")
+        }],
+        true,
+    )
+    .await
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let port = sm.telnet_addr().port();
+    let db = sm.db_path().display().to_string().replace('\\', "/");
+    fs::write(
+        root.join("mudparty.toml"),
+        format!(
+            "schema = 1
+logoff_timeout = \"5s\"
+[game]
+host = \"127.0.0.1\"
+port = {port}
+[gamedata]
+silvermere_db = \"{db}\"
+"
+        ),
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("characters")).unwrap();
+    fs::write(
+        root.join("characters/Ermias.yaml"),
+        "schema: 1
+name: Ermias
+login:
+  account: Ermias
+automation: { rest: false }
+combat:
+  targeting: [fight_back]
+  melee: a
+  flee_below: 50%
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("secrets.yaml"),
+        "accounts:
+  Ermias: \"ermias1\"
+",
+    )
+    .unwrap();
+    let server = Server::start(root).await.unwrap();
+    let mut rx = server.subscribe();
+    server.start_bot("Ermias").unwrap();
+    until(&sm, &mut rx, "in the game", |r| {
+        *r == Report::State(SessionState::InGame)
+    })
+    .await;
+    // Hurt already: 30 of 100, below the line, and nothing to undo it (#129).
+    sm.without_hit_spells().await;
+    sm.on_world(|w| {
+        for id in w.session_ids() {
+            if let Some(p) = w.session_mut(id).and_then(|s| s.character.as_mut())
+                && p.firstname == "Ermias"
+            {
+                p.maxhp = 100;
+                p.hp = 30;
+            }
+        }
+    })
+    .await;
+    // A monster attacks; the bot steps out, says so, and is somewhere else.
+    until(
+        &sm,
+        &mut rx,
+        "a flee",
+        |r| matches!(r, Report::Note(n) if n.starts_with("fleeing")),
+    )
+    .await;
+    until(
+        &sm,
+        &mut rx,
+        "another room",
+        |r| matches!(r, Report::Room { room, .. } if *room != 2150),
+    )
+    .await;
+    server.shutdown().await;
+    sm.stop().await.unwrap();
+}

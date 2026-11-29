@@ -28,6 +28,7 @@ use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 use crate::bank::{BankRun, BankSettings};
 use crate::capture::{Captured, Capturer};
 use crate::combat::{AllyHp, Combat, CombatSettings};
+use crate::flee::Flee;
 use crate::give::{GiveSettings, Giver};
 use crate::history::{HistLine, HistoryFilter};
 use crate::login::{Login, LoginAction, LoginFailure, LoginSettings};
@@ -51,6 +52,9 @@ const WALK_STEP_WAIT: Duration = Duration::from_secs(10);
 const GEAR_WAIT: Duration = Duration::from_secs(10);
 /// While holding coins for the banker and not seeing it, how often to look (#98).
 const GIVE_LOOK: Duration = Duration::from_secs(20);
+/// How long a step out of a fight may go without taking the bot out before the next exit is
+/// tried (#16).
+const FLEE_RETRY: Duration = Duration::from_secs(3);
 /// In a bank run, how long without coins coming in before the next deposit (#99): long
 /// enough for the banker's sheet to show its room and the members to give again.
 const BANK_QUIET: Duration = Duration::from_secs(5);
@@ -1406,6 +1410,14 @@ impl Runner {
         let mut walk_seen: Option<WalkState> = None;
         // The room the game last said the bot is in.
         let mut room_now: Option<(u32, u32)> = None;
+        // The room before it, and the low-HP escape (#16).
+        let mut came_from: Option<(u32, u32)> = None;
+        let mut flee = self
+            .spec
+            .combat
+            .as_ref()
+            .and_then(|c| c.flee_below)
+            .map(|b| Flee::new(b, FLEE_RETRY));
         // A solo bot's routine: a bot's own, never a seated character's.
         let mut running = self
             .spec
@@ -1698,6 +1710,10 @@ impl Runner {
                                 }
                             }
                             Item::Event(Event::RoomKey { map, room }) => {
+                                // Where it came from, for the way back when it flees (#16).
+                                if room_now.is_some_and(|r| r != (*map, *room)) {
+                                    came_from = room_now;
+                                }
                                 room_now = Some((*map, *room));
                                 self.report(Report::Room { map: *map, room: *room });
                                 self.answer(&mut pacer, |q| q != Query::Exp, Some((*map, *room)), &Doing::of(&combat, &rester, now));
@@ -1729,6 +1745,31 @@ impl Runner {
                         // date when it's switched on; it just decides nothing, and it decides
                         // only on prompts.
                         let prompt = matches!(t.item, Item::Prompt(_));
+                        // The low-HP escape (#16): below the line and under attack, a step out
+                        // of the room, then where it landed.
+                        if let (Item::Prompt(v), Some(f), Some(c)) = (&t.item, flee.as_mut(), combat.as_mut())
+                            && driving
+                        {
+                            c.set_fleeing(f.low(Some(v)));
+                            let exits = room_now
+                                .and_then(|(m, r)| self.spec.rooms.as_ref()?.room(m, r))
+                                .map(|i| i.exits)
+                                .unwrap_or_default();
+                            let back = match (room_now, came_from, self.spec.rooms.as_ref()) {
+                                (Some(here), Some(from), Some(book)) => book
+                                    .route(here, from, &RouteRules::default())
+                                    .ok()
+                                    .filter(|steps| steps.len() == 1)
+                                    .map(|steps| steps[0].dir),
+                                _ => None,
+                            };
+                            if let Some(step) = f.next(Some(v), c.under_attack(), room_now, back, &exits, now) {
+                                self.decision("flee", json!({"hp": v.hp, "max_hp": v.max_hp, "step": step}));
+                                self.report(Report::Note(format!("fleeing at HP {}: {step}", v.hp)));
+                                pacer.push(step);
+                                pacer.push("/room");
+                            }
+                        }
                         if let Some(c) = &mut combat
                             && ((driving && self.auto.fights()) || !prompt)
                         {
