@@ -176,6 +176,36 @@ fn cases() -> Vec<Case> {
         ),
         msg("exp_capped", Msg::ExpCapped, vec![E::ExpCapped]),
         // giving coins (#98, design §15.4)
+        // coins on the floor (#102)
+        msg(
+            "room_items",
+            Msg::RoomItems {
+                items: s("9 copper farthings, torch"),
+            },
+            vec![E::RoomItems {
+                items: vec![s("9 copper farthings"), s("torch")],
+            }],
+        ),
+        msg(
+            "picked_up_coins",
+            Msg::PickedUpCoins {
+                amount: s("9"),
+                coin: s("copper farthings"),
+            },
+            vec![E::PickedUpCoins {
+                amount: 9,
+                coin: s("copper farthings"),
+            }],
+        ),
+        msg(
+            "get_no_any",
+            Msg::GetNoAny {
+                coin: s("gold crowns"),
+            },
+            vec![E::GetNoAny {
+                coin: s("gold crowns"),
+            }],
+        ),
         // the spells sheet (#10)
         msg(
             "spells_header",

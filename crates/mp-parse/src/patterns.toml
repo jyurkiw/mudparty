@@ -139,6 +139,27 @@ event = "RefusesOffer"
 keys = ["refuses_offer", "refuses_offer_plain"]
 re = '^(?P<who>\S+) refuses your offer\.$'
 
+# ----- coins on the floor (#102) -----------------------------------------------------------
+
+# The list wraps at 79 columns; the first line, with or without its `here.`, is enough for the
+# coins, which come first. Not the `You notice <who> sneaking ...` lines.
+[[pattern]]
+event = "RoomItems"
+keys = ["room_items"]
+re = '^You notice (?P<items>(?:\d+ |a |an |the )?[^.]+?)(?: here\.)?$'
+split = { items = ", " }
+
+[[pattern]]
+event = "PickedUpCoins"
+keys = ["picked_up_coins"]
+re = '^You picked up (?P<amount>\d+) (?P<coin>.+?)$'
+numbers = ["amount"]
+
+[[pattern]]
+event = "GetNoAny"
+keys = ["get_no_any"]
+re = "^You don't see any (?P<coin>.+?)$"
+
 # ----- the spells sheet (#10) -----------------------------------------------------------
 
 [[pattern]]

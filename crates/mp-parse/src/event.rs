@@ -159,6 +159,20 @@ pub enum Event {
     },
     /// `Why would you want to give to that?`: no such player here.
     GiveToWhat,
+    /// `You notice 9 copper farthings, torch here.` (#102): what lies on the floor, coins
+    /// and items, as the room shows them. A long list wraps; this is its first line's.
+    RoomItems {
+        items: Vec<String>,
+    },
+    /// `You picked up 9 copper farthings` (#102).
+    PickedUpCoins {
+        amount: i64,
+        coin: String,
+    },
+    /// `You don't see any gold crowns` (#102): none of that coin here.
+    GetNoAny {
+        coin: String,
+    },
     /// `You have the following spells:` (or `powers`), before the rows of `spells` (#10).
     SpellsHeader {
         what: String,

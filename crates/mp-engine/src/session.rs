@@ -34,6 +34,7 @@ use crate::history::{HistLine, HistoryFilter};
 use crate::login::{Login, LoginAction, LoginFailure, LoginSettings};
 use crate::pacing::{Action, Pacer, PacingSettings};
 use crate::party::{PartyJoin, PartySettings, PartyState};
+use crate::pickup::Pickup;
 use crate::remote::{
     AutoSwitch, BotView, Effect, ExpKnown, Query, Remote, RemoteSettings, RoomBook, exp_reply,
     status_reply, where_reply,
@@ -1472,6 +1473,8 @@ impl Runner {
             look_every: GIVE_LOOK,
         });
         let mut held_told: Vec<Purchase> = Vec::new();
+        // Coins on the floor (#102).
+        let mut pickup = Pickup::new(GEAR_WAIT);
         let mut put_on: VecDeque<Equipper> = VecDeque::new();
         // During a run (#158): what combat was before it, to put back when the walk ends.
         let mut run_combat: Option<bool> = None;
@@ -1825,6 +1828,7 @@ impl Runner {
                                 self.decision("give", json!({"note": note}));
                                 self.report(Report::Note(note));
                             }
+                            pickup.on_item(&t.item);
                             let was = bank.balance();
                             for note in bank.on_item(&t.item, Instant::now()) {
                                 self.decision("bank", json!({"note": note}));
@@ -2206,6 +2210,15 @@ impl Runner {
                         }
                         if let Some(line) = bank.next(now, calm) {
                             self.decision("bank", json!({"command": line}));
+                            pacer.push(line);
+                        }
+                        // Coins on the floor (#102), as calm as the giving; left to the
+                        // banker when it's here.
+                        if calm && pickup.take_inventory_due() {
+                            pacer.push("i");
+                        }
+                        if let Some(line) = pickup.next(now, calm, giver.banker_here()) {
+                            self.decision("pickup", json!({"command": line}));
                             pacer.push(line);
                         }
                         // Shopping (#100), as calm as the giving.
