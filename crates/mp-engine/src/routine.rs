@@ -350,6 +350,19 @@ impl Routine {
         Self::with_clocks(set, BTreeMap::new(), now)
     }
 
+    /// A routine on new settings (#94), starting again from the top, that keeps what the
+    /// one before learnt of the world: when lairs were cleared, how the bot last looked,
+    /// trainers that refused it and when it may try training again, and a pause. Gear it
+    /// skipped is tried again, since the gear may be what changed.
+    pub fn succeeding(set: RoutineSettings, old: &Routine, now: Instant) -> Self {
+        let mut r = Self::with_clocks(set, old.clocks.clone(), now);
+        r.last = old.last.clone();
+        r.paused = old.paused;
+        r.refused_trainers = old.refused_trainers.clone();
+        r.train_after = old.train_after;
+        r
+    }
+
     /// A routine starting now, with when its lairs were last cleared, as kept.
     pub fn with_clocks(
         set: RoutineSettings,

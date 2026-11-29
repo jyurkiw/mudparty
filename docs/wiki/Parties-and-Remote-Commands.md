@@ -34,7 +34,7 @@ members: [Grond, Braven, Tzarst]
 - **For a member, the party file's leader takes the place of its own `party.leader`**, and a member that leads joins no one. A character in no party file goes by its own `party` settings.
 - **The members may send one another @ commands**, as if each were on the others' `remote.allow`: a bot invites only those it allows, so without this the leader would never invite its members, and they couldn't ask it to wait while they rest.
 - **The leader may be your main character**, played in MudPlay.
-- **A change takes effect at a member's next login**, or on its card's ↻. The game party isn't touched while it plays.
+- **A change takes effect at a member's next login**, or on its card's ↻, which applies it without a logoff: the bot joins its new leader. A member taken out of a party stops following, but stays in the game party until it logs off.
 - **The server watches `parties/`**, so a file edited by hand shows at once. The page writes a file whole, so a comment in it is lost then.
 - **`check`** reads a party file too: see [Checking Your Files](Checking-Your-Files).
 - The money settings ([#97](https://github.com/jyurkiw/mudparty/issues/97)) come later, in the same file.

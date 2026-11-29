@@ -95,6 +95,12 @@ impl Rester {
         acts
     }
 
+    /// Takes new settings while running (#94): thresholds, the command, whom to tell. Meant
+    /// for a moment out of a rest; what it knows of attacks and poison stays.
+    pub fn set_settings(&mut self, set: RestSettings) {
+        self.set = set;
+    }
+
     /// Whether a rest starts by itself below the start thresholds.
     pub fn set_auto_start(&mut self, on: bool) {
         self.auto_start = on;

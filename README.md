@@ -508,12 +508,16 @@ created with none spent is too weak for the bear.
 lists every setting. The server watches `characters/`: an edited file shows on the
 character's card at once, with its error if it doesn't read. A running bot takes a new
 `statline` straight away. For any other change, press the card's reload button (↻, right
-of its activity pill): the file is checked as `check` does, and a running bot is restarted
-on it, logging off and on (it re-joins a party only if its leader is still in its room).
-Anything wrong refuses the reload and shows why on the card, and the bot runs on as it
-was: a file that doesn't read or has a problem, a character played in MudPlay, or a bot
-that couldn't log in again (no `login`, or no password in `secrets.yaml`). Applying a file
-to a running bot without a logoff is [#94](https://github.com/jyurkiw/mudparty/issues/94).
+of its activity pill). The file is checked as `check` does, and a running bot takes it
+**without logging off** once it's out of any fight, walk, rest or shopping trip (its card
+says `waits for a safe point` until then). That covers combat, rest, the switches, remote,
+the party (a new leader is joined) and the routine (which starts again from the top,
+keeping its lair clocks). A switch you flipped by hand stays as you set it, unless the file
+changed that switch. Only a changed `login` restarts the bot, logging off and on. Anything
+wrong refuses the reload and shows why on the card, and the bot runs on as it was: a file
+that doesn't read or has a problem, a character played in MudPlay, or a bot that couldn't
+log in again (no `login`, or no password in `secrets.yaml`). `secrets.yaml` is read again
+at every login, so a password added by hand needs no restart of the server.
 
 ## Party files
 
@@ -702,7 +706,7 @@ The page has two pages, linked from its top bar:
   - Characters in no party are listed under **Not in a party**.
   - **Moving a character**: drag its row onto a party to put it there (out of any other), or onto **Not in a party** to take it out. Each row's **Move to…** menu does the same from a touch screen or the keyboard. The main character can be dragged from the "can't log in" line, to lead a party.
   - **The leader** is marked ★. Press another member's ☆ to make it the leader.
-  - A member moved while it plays says so: `joins Grond at its next login`. Its card's ↻ restarts it on the change now.
+  - A member moved while it plays says so: `joins Grond at its next login`. Its card's ↻ applies the change now, without a logoff.
 - **Status** shows the cards of the characters in play, and the main character's.
   - A bot that went offline by itself (its login failed, it was taken over, its link dropped for good) keeps its card, with the reason, until its ✕ dismisses it.
   - Logged out from the page, a bot's card goes.

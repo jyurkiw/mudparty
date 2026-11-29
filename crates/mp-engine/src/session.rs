@@ -96,6 +96,33 @@ pub struct SessionSpec {
     pub routine: Option<RoutineSettings>,
 }
 
+/// A changed character file for a running bot (#94): everything a session takes without
+/// logging off. The engines take it at the next safe point (in the game, not fighting,
+/// walking, resting or on a routine's errand); the next link is built from it anyway.
+#[derive(Debug, Clone)]
+pub struct LiveConfig {
+    pub rev: String,
+    pub statline: String,
+    pub combat: Option<CombatSettings>,
+    pub rest: Option<RestSettings>,
+    pub remote: Option<RemoteSettings>,
+    pub party: Option<PartySettings>,
+    pub routine: Option<RoutineSettings>,
+    /// The file's switches. Only those that changed from the file before are set, so a
+    /// switch flipped by an @ command or the page stays as it was set.
+    pub automation: Automation,
+}
+
+/// Two changes are the same when they're the same revision of the file: the settings are
+/// built from it, and hold game data that doesn't compare.
+impl PartialEq for LiveConfig {
+    fn eq(&self, other: &Self) -> bool {
+        self.rev == other.rev
+    }
+}
+
+impl Eq for LiveConfig {}
+
 /// When the routine's lairs were last cleared, as kept, turned into this run's clock. A time
 /// still to come (the clock was set back) counts as now.
 fn kept_clocks(set: &RoutineSettings, now: Instant) -> BTreeMap<(u32, u32), Instant> {
@@ -210,6 +237,8 @@ pub enum Command {
     Logoff,
     /// The character's config changed: a new statline and revision.
     Config { statline: String, rev: String },
+    /// Take a changed file without logging off (#94), at the next safe point.
+    Apply(Box<LiveConfig>),
     /// Attack this monster first, until it dies (`@kill`, the web page's kill box).
     Kill { target: String },
     /// An order from the web page, carried out as the @ command that does the same
@@ -279,6 +308,11 @@ pub enum Report {
     ConfigApplied {
         rev: String,
     },
+    /// A changed file waits for the bot's next safe point (#94): out of the fight, the
+    /// walk or the rest it's in.
+    ConfigWaiting {
+        rev: String,
+    },
     /// A line the session sent to the game (never a password).
     Sent(String),
     /// Where joining the leader's party stands.
@@ -337,6 +371,30 @@ struct Running {
     training: Option<(Instant, bool)>,
     /// When `exp` went for the routine, while its answer is awaited.
     asked_exp: Option<Instant>,
+}
+
+impl Running {
+    fn new(routine: Routine) -> Self {
+        Self {
+            routine,
+            goal: None,
+            walking: false,
+            resting: false,
+            last_look: Instant::now(),
+            shown: None,
+            asked_inventory: None,
+            inventory: InventoryReader::default(),
+            equipper: None,
+            training: None,
+            asked_exp: None,
+        }
+    }
+
+    /// On an errand that a changed file shouldn't cut short: checking, buying or putting on
+    /// gear, or training.
+    fn busy(&self) -> bool {
+        self.equipper.is_some() || self.training.is_some() || self.asked_inventory.is_some()
+    }
 }
 
 /// What [`Runner::watch_states`] last reported, so only changes are.
@@ -604,6 +662,105 @@ impl Runner {
     }
 
     /// Carries out what an @ command asked for.
+    /// Keeps a changed file in the spec, so the next link is built from it (#94).
+    fn take_spec(&mut self, live: &LiveConfig) {
+        self.spec.config_rev = live.rev.clone();
+        self.spec.statline = live.statline.clone();
+        self.spec.combat = live.combat.clone();
+        self.spec.rest = live.rest.clone();
+        self.spec.remote = live.remote.clone();
+        self.spec.party = live.party.clone();
+        self.spec.routine = live.routine.clone();
+        self.spec.automation = live.automation;
+    }
+
+    /// The engines take a changed file at a safe point (#94). Combat and rest keep what
+    /// they know; a new leader is joined; the routine starts again from the top, keeping
+    /// its lair clocks; a switch changes only where the file's changed from `base`.
+    #[allow(clippy::too_many_arguments)]
+    fn relive(
+        &mut self,
+        live: LiveConfig,
+        base: Automation,
+        driving: bool,
+        combat: &mut Option<Combat>,
+        rester: &mut Option<Rester>,
+        remote: &mut Option<Remote>,
+        party: &mut Option<PartyJoin>,
+        running: &mut Option<Running>,
+        pacer: &mut Pacer,
+        now: Instant,
+    ) {
+        *combat = match (combat.take(), live.combat) {
+            (Some(mut c), Some(set)) => {
+                c.reconfigure(set);
+                Some(c)
+            }
+            (None, Some(set)) => {
+                let mut c = Combat::new(set);
+                c.set_nuke(self.auto.nuke);
+                c.set_hold(!self.auto.held_by.is_empty());
+                for (name, hp) in &self.allies {
+                    c.set_ally(name, Some(*hp));
+                }
+                Some(c)
+            }
+            (_, None) => None,
+        };
+        *remote = live.remote.map(Remote::new);
+        let same_leader = matches!(
+            (&*party, &live.party),
+            (Some(p), Some(s)) if p.leader().eq_ignore_ascii_case(&s.leader)
+        );
+        if !same_leader {
+            *party = live.party.map(PartyJoin::new);
+            if let Some(p) = party.as_mut().filter(|_| driving) {
+                let acts = p.start(now);
+                self.queue(pacer, "party", acts);
+            }
+        }
+        *running = match (running.take(), live.routine) {
+            (Some(old), Some(set)) => {
+                Some(Running::new(Routine::succeeding(set, &old.routine, now)))
+            }
+            (None, Some(set)) if driving => {
+                let clocks = kept_clocks(&set, now);
+                Some(Running::new(Routine::with_clocks(set, clocks, now)))
+            }
+            _ => None,
+        };
+        *rester = match (rester.take(), live.rest) {
+            (Some(mut r), Some(set)) => {
+                r.set_settings(set);
+                Some(r)
+            }
+            (None, Some(set)) => Some(Rester::new(set)),
+            (_, None) => None,
+        };
+        // With a routine, the routine decides where to rest.
+        if let Some(r) = rester {
+            r.set_auto_start(running.is_none());
+        }
+        let file = live.automation;
+        for (which, was, on) in [
+            (AutoSwitch::Combat, base.combat, file.combat),
+            (AutoSwitch::Nuke, base.nuke, file.nuke),
+            (AutoSwitch::Rest, base.rest, file.rest),
+        ] {
+            if was != on {
+                self.apply(Effect::SetAuto(which, on), pacer, combat, party, now);
+            }
+        }
+        // A bare Enter redraws the room and brings a prompt: the engines see the room and
+        // the bot's HP again, and act on the new settings at once rather than at the next
+        // thing the game happens to send.
+        if driving {
+            pacer.push("");
+        }
+        self.decision("config_applied", json!({"rev": live.rev, "live": true}));
+        self.report(Report::ConfigApplied { rev: live.rev });
+    }
+
     fn apply(
         &mut self,
         e: Effect,
@@ -1190,22 +1347,10 @@ impl Runner {
             .routine
             .clone()
             .filter(|_| seat.is_none())
-            .map(|set| Running {
-                routine: {
-                    let now = Instant::now();
-                    let clocks = kept_clocks(&set, now);
-                    Routine::with_clocks(set, clocks, now)
-                },
-                goal: None,
-                walking: false,
-                resting: false,
-                last_look: Instant::now(),
-                shown: None,
-                asked_inventory: None,
-                inventory: InventoryReader::default(),
-                equipper: None,
-                training: None,
-                asked_exp: None,
+            .map(|set| {
+                let now = Instant::now();
+                let clocks = kept_clocks(&set, now);
+                Running::new(Routine::with_clocks(set, clocks, now))
             });
         // silvermere saves the statline with the character, so one this bot played before
         // comes back with the bot's own statline; read that as well as the defaults.
@@ -1226,7 +1371,9 @@ impl Runner {
                 c.set_ally(name, Some(*hp));
             }
         }
-        let remote = self.spec.remote.clone().map(Remote::new);
+        let mut remote = self.spec.remote.clone().map(Remote::new);
+        // A changed file waiting for a safe point (#94), and the file's switches before it.
+        let mut pending: Option<(Box<LiveConfig>, Automation)> = None;
         let mut party = self.spec.party.clone().map(PartyJoin::new);
         let mut rester = self.spec.rest.clone().map(Rester::new);
         // With a routine, the routine decides where to rest.
@@ -1694,6 +1841,24 @@ impl Runner {
                             }
                         }
                     }
+                    Some(Command::Apply(live)) => {
+                        let before = self.spec.automation;
+                        let new_statline = live.statline != self.spec.statline;
+                        self.take_spec(&live);
+                        if in_game
+                            && new_statline
+                            && !users_statline
+                            && self.set_statline(&mut stream, &mut reader).await.is_err()
+                        {
+                            return LinkEnd::Lost { was_in_game: true };
+                        }
+                        // Two changes before a safe point: the switches still compare with
+                        // the file the engines last took.
+                        let base = pending.take().map_or(before, |(_, b)| b);
+                        self.decision("config_waiting", json!({"rev": live.rev}));
+                        self.report(Report::ConfigWaiting { rev: live.rev.clone() });
+                        pending = Some((live, base));
+                    }
                     Some(Command::Config { statline, rev }) => {
                         self.spec.statline = statline;
                         self.spec.config_rev = rev.clone();
@@ -1731,6 +1896,16 @@ impl Runner {
                         return LinkEnd::Done(Offline::LogoffTimedOut);
                     }
                     if in_game && logging_off.is_none() {
+                        // A changed file, at a safe point (#94).
+                        let safe = seat.is_none()
+                            && !combat.as_ref().is_some_and(Combat::in_fight)
+                            && walker.is_none()
+                            && !rester.as_ref().is_some_and(Rester::resting)
+                            && running.as_ref().is_none_or(|r| !r.busy());
+                        if safe && let Some((live, base)) = pending.take() {
+                            let driving = !unattended;
+                            self.relive(*live, base, driving, &mut combat, &mut rester, &mut remote, &mut party, &mut running, &mut pacer, now);
+                        }
                         // A query the game didn't answer in time gets what is known.
                         if self.asks.iter().any(|a| now >= a.until) {
                             let doing = Doing::of(&combat, &rester, now);
@@ -1894,6 +2069,11 @@ async fn run_from(
                             r.spec.statline = statline;
                             r.spec.config_rev = rev.clone();
                             r.report(Report::ConfigApplied { rev });
+                        }
+                        // No link: the next one is built from the new file.
+                        Some(Command::Apply(live)) => {
+                            r.take_spec(&live);
+                            r.report(Report::ConfigApplied { rev: live.rev });
                         }
                         // No link, so no room to fight in: an order from now is dropped.
                         Some(Command::Kill { target }) => {

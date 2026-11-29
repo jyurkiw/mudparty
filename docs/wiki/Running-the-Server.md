@@ -52,7 +52,7 @@ Each row shows the name, class, level (as its sheet last said) and what it's doi
 - **New party** asks for a name.
 - **Not in a party** lists the rest.
 - **Moving a character**: drag its row onto a party (it leaves any other), or onto **Not in a party** to take it out. **Move to…** does the same from a touch screen or the keyboard. Your main character can be dragged from the bottom line, to lead a party.
-- **A member moved while it plays** takes the change at its next login, and its row says so (`joins Grond at its next login`). Its card's ↻ restarts it on the change now.
+- **A member moved while it plays** takes the change at its next login, and its row says so (`joins Grond at its next login`). Its card's ↻ applies the change now, without a logoff.
 
 Every change is written to the party's file at once. See [Parties](Parties-and-Remote-Commands#party-files).
 
@@ -83,9 +83,22 @@ With nobody in play, Status says so and links to Characters.
 
 ### Reloading a file
 
-The server watches `characters/`: an edited file shows on its card at once, with its error if it doesn't read, and a running bot takes a new `statline` straight away. For any other change, press the card's **↻**. The file is checked as `check` does, and a running bot is restarted on it: it logs off and on, and re-joins its party only if its leader is still in its room.
+The server watches `characters/`: an edited file shows on its card at once, with its error if it doesn't read, and a running bot takes a new `statline` straight away. For any other change, press the card's **↻**. The file is checked as `check` does, and a running bot takes it **without logging off**, at its next safe point: out of any fight, walk, rest, and gear or training errand. Until then its card says `config … waits for a safe point`; once it has, `config …`.
 
-Anything wrong refuses the reload, says why on the card, and leaves a running bot as it was: a file that doesn't read or has a problem, a character played in MudPlay, or a bot that couldn't log in again (no `login`, or no password). Applying a change without a logoff is [#94](https://github.com/jyurkiw/mudparty/issues/94).
+| What changed | What happens |
+|---|---|
+| `combat` | The new targeting, spells and melee, from the next round. What the bot knew of the room, its level and its kill order stay. |
+| `rest` | The new thresholds and command. |
+| `automation` | A switch changes only if the file changed it. One you flipped from the page or with an @ command stays as you set it. |
+| `remote` | The new allow list and channels, at once. |
+| `party` (or its party file) | A new leader is joined: the bot checks `par`, and asks to be invited. Without a leader, it stops following, but stays in the game party until it logs off. |
+| `routine`, `gear` | The routine starts again from the top. Lair clocks, trainers that refused it, and a pause stay. Gear it skipped is tried again. |
+| `statline` | Set at once, as when the file is saved. |
+| `login` | Needs a new session: the bot logs off and on. |
+
+After taking a change, the bot presses Enter to see the room again, so the new settings act at once.
+
+Anything wrong refuses the reload, says why on the card, and leaves a running bot as it was: a file that doesn't read or has a problem, a character played in MudPlay, or a bot that couldn't log in again (no `login`, or no password). `secrets.yaml` is read again at every login, so a password added by hand needs no restart of the server.
 
 ### The sheet
 

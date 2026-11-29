@@ -25,17 +25,18 @@ use anyhow::Context;
 use history::{History, Position};
 use mp_config::Loaded;
 use mp_config::{
-    CharacterConfig, CircuitRule, Logging, LoginSteps, PartyRole, Place, RoutineRef, RuleSpec,
-    Secrets, ServerConfig, character_from_text, load_character, load_routine, load_server,
-    parse_duration,
+    CharacterConfig, CircuitRule, Logging, Login, LoginSteps, PartyRole, Place, RoutineRef,
+    RuleSpec, Secrets, ServerConfig, character_from_text, load_character, load_routine,
+    load_server, parse_duration, revision,
 };
 use mp_data::places::Places;
 use mp_data::{GameData, ShowsAs};
 use mp_engine::{
     AllyHp, AutoSwitch, CircuitSettings, CombatSettings, Command, Effect, GearSettings, Inviter,
-    LairClocks, LairSettings, LoginSettings, Offline, PartySettings, RemoteSettings, Report,
-    RestSettings, RoomBook, RoomInfo, RouteRules, RoutineSettings, RuleSettings, ScriptStep, Seat,
-    SessionHandle, SessionSpec, SessionState, SpellFacts, Upstream, spawn, spawn_seated,
+    LairClocks, LairSettings, LiveConfig, LoginSettings, Offline, PartySettings, RemoteSettings,
+    Report, RestSettings, RoomBook, RoomInfo, RouteRules, RoutineSettings, RuleSettings,
+    ScriptStep, Seat, SessionHandle, SessionSpec, SessionState, SpellFacts, Upstream, spawn,
+    spawn_seated,
 };
 use mp_log::{RollConfig, ServerLog, StreamRolls, SystemClock};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
@@ -178,6 +179,8 @@ struct Bot {
     run: u64,
     /// Driven by a MudPlay seat rather than its engine.
     seated: bool,
+    /// The file's `login` it was started with: a change to it needs a new session (#94).
+    login: Option<Login>,
 }
 
 /// A running server.
@@ -705,7 +708,27 @@ impl Server {
     }
 
     /// How `c` logs in: its file's login, with its account's password from secrets.yaml.
+    /// Reads `secrets.yaml` again (#94), so a password written into it by hand is used at
+    /// the next login with no restart of the server. One that doesn't read leaves the
+    /// passwords as they were, and is logged.
+    fn refresh_secrets(&self) {
+        let path = self.root.join("secrets.yaml");
+        let fresh = if path.exists() {
+            match Secrets::load(&path) {
+                Ok(s) => s,
+                Err(e) => {
+                    self.record("secrets_unreadable", json!({"error": e.to_string()}));
+                    return;
+                }
+            }
+        } else {
+            Secrets::default()
+        };
+        *self.secrets.lock().expect("secrets lock") = fresh;
+    }
+
     fn login_for(&self, c: &CharacterConfig) -> Result<LoginSettings, StartError> {
+        self.refresh_secrets();
         let login = c
             .login
             .clone()
@@ -762,15 +785,52 @@ impl Server {
         if seated == Some(true) {
             return Err(refused(format!("{name} is played in MudPlay")));
         }
-        let restart = seated.is_some();
-        if restart {
+        let running = seated.is_some();
+        let login = if running {
             self.routine_for(&c).map_err(refused)?;
-            self.login_for(&c).map_err(|e| refused(e.to_string()))?;
-        }
+            Some(self.login_for(&c).map_err(|e| refused(e.to_string()))?)
+        } else {
+            None
+        };
         self.card_for(&c);
-        self.record("reload", json!({"character": name, "restart": restart}));
-        if !restart {
+        // Only a changed login needs a new session; the rest a running bot takes as it
+        // runs (#94).
+        let same_login = self
+            .bots
+            .lock()
+            .expect("bots lock")
+            .get(name)
+            .is_some_and(|b| b.login == c.login);
+        let restart = running && !same_login;
+        self.record(
+            "reload",
+            json!({"character": name, "restart": restart, "live": running && !restart}),
+        );
+        if !running {
             return Ok(format!("{name}'s file reloaded"));
+        }
+        if let (false, Some(login)) = (restart, login) {
+            let rev = revision(text.as_bytes());
+            let spec = self.spec_for(&c, &rev, login);
+            let live = LiveConfig {
+                rev: rev.clone(),
+                statline: spec.statline,
+                combat: spec.combat,
+                rest: spec.rest,
+                remote: spec.remote,
+                party: spec.party,
+                routine: spec.routine,
+                automation: spec.automation,
+            };
+            let mut bots = self.bots.lock().expect("bots lock");
+            let Some(bot) = bots.get_mut(name) else {
+                return Err(refused(format!("{name} stopped running")));
+            };
+            bot.rev = rev;
+            bot.handle.send(Command::Apply(Box::new(live)));
+            return Ok(format!(
+                "{name} takes its file without logging off, once it's out of any fight, walk or rest"
+            ));
         }
         let me = Arc::clone(self);
         let who = name.to_owned();
@@ -983,6 +1043,7 @@ impl Server {
                 rev,
                 run,
                 seated,
+                login: c.login.clone(),
             },
         );
         // What the others' prompts last said, for its heals (#126).

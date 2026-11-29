@@ -317,6 +317,20 @@ impl Combat {
         }
     }
 
+    /// Takes new settings while running (#94): the targeting, the spells and their plan, the
+    /// melee, the leader. What the bot knows of the room and itself stays: the roster, the
+    /// players and allies, its level, HP and MP, a kill order, the switches, and what had no
+    /// effect on whom. Meant for a moment with no fight going on.
+    pub fn reconfigure(&mut self, set: CombatSettings) {
+        let fresh = Self::new(set);
+        self.set = fresh.set;
+        self.blocks = fresh.blocks;
+        self.tiers = fresh.tiers;
+        self.heals = fresh.heals;
+        // A leader's target from the leader before doesn't carry over.
+        self.leader_target = None;
+    }
+
     /// Another character the server runs, and its HP; `None` when it has gone (#126).
     pub fn set_ally(&mut self, name: &str, hp: Option<AllyHp>) {
         match hp {
@@ -358,6 +372,12 @@ impl Combat {
     /// The monster being fought.
     pub fn target(&self) -> Option<&str> {
         self.target.as_deref()
+    }
+
+    /// An attack is under way: one sent and awaiting its answer, one running, or the game
+    /// has engaged. A target picked with nothing to attack it with isn't one (#94).
+    pub fn in_fight(&self) -> bool {
+        self.engaged || self.current.is_some() || self.asked.is_some()
     }
 
     /// The attack going at the target: a spell's cast code, or `melee`.

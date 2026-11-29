@@ -328,6 +328,12 @@ impl Card {
                 self.state = Some(s.clone());
             }
             Report::Vitals(v) => self.vitals = Some(vitals(v)),
+            Report::ConfigWaiting { rev } => {
+                self.event(format!(
+                    "config {} waits for a safe point",
+                    &rev[..rev.len().min(8)]
+                ));
+            }
             Report::ConfigApplied { rev } => {
                 self.config_error = None;
                 self.event(format!("config {}", &rev[..rev.len().min(8)]));
