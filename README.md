@@ -19,9 +19,11 @@ Headless bots, combat, resting, party join, @ commands, logs and the web page wo
 MudPlay can play through the proxy. A bot can run a character through a routine by
 itself: [`examples/newhaven`](examples/newhaven) gears a new Warrior up, trains it to level
 3, and has it fight in the arena, rest when hurt, and hunt the cave bear (see
-[An example: Newhaven](#an-example-newhaven)). Still to come: `#` commands and typing from the web
-page through the proxy, the interactive terminal client, character sheets and path
-translation. A few settings for those already read in `mudparty.toml` (below), but nothing
+[An example: Newhaven](#an-example-newhaven)). Characters are set up on the web page: New
+character, an editor with forms and a YAML tab, a validator that shows each file's traps on
+its card, and a reload that applies an edited file to a running bot without logging it off.
+Still to come: `#` commands and typing from the web page through the proxy, the interactive
+terminal client, and path translation. A few settings for those already read in `mudparty.toml` (below), but nothing
 uses them yet.
 
 ## Building
