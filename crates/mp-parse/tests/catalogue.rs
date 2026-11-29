@@ -176,6 +176,32 @@ fn cases() -> Vec<Case> {
         ),
         msg("exp_capped", Msg::ExpCapped, vec![E::ExpCapped]),
         // giving coins (#98, design §15.4)
+        // the spells sheet (#10)
+        msg(
+            "spells_header",
+            Msg::SpellsHeader { what: s("spells") },
+            vec![E::SpellsHeader { what: s("spells") }],
+        ),
+        msg(
+            "spell_row",
+            Msg::SpellRow {
+                level: s("  1"),
+                mana: s("2   "),
+                short: s("mmis"),
+                name: s("magic missile                 "),
+            },
+            vec![E::SpellRow {
+                level: 1,
+                mana: 2,
+                short: s("mmis"),
+                name: s("magic missile"),
+            }],
+        ),
+        msg(
+            "spells_none",
+            Msg::SpellsNone { what: s("spells") },
+            vec![E::SpellsNone { what: s("spells") }],
+        ),
         // the banker's shopping (#100)
         msg(
             "shop_row",

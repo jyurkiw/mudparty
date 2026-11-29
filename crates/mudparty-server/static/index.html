@@ -354,6 +354,24 @@ function coinWords(c) {
 // Shops that buy what's sold to them; banks, trainers, healers, inns and taverns don't.
 const NOT_BUYING = ["bank", "training", "hospital", "tavern", "inn", "deed_shop"];
 
+// The spells it knows, as `spells` lists them (#10): a name opens the game's help on it.
+function spellsTab(m) {
+  const list = m.sheet.spells;
+  if (!list) return el("div", { class: "sheet-body note" }, "Not read yet. Refresh asks the game with spells.");
+  if (!list.length) return el("div", { class: "sheet-body note" }, "No spells.");
+  const help = (name) => ask(m, `help ${name}`, name);
+  return el("div", { class: "sheet-body" },
+    el("table", { class: "items" },
+      el("tr", { class: "note" }, el("td", {}, "level"), el("td", {}, "mana"),
+        el("td", {}, "cast"), el("td", {}, "spell")),
+      ...list.map((sp) => el("tr", {},
+        el("td", {}, String(sp.level)), el("td", {}, String(sp.mana)),
+        el("td", {}, sp.short),
+        el("td", {}, el("span", { class: "link item", title: `help ${sp.name}`,
+          onclick: () => help(sp.name) }, sp.name))))),
+    el("div", { class: "note" }, "Click a name for the game's help on it."));
+}
+
 // The inventory, made to read easily: what's worn and held as `look` shows it, then a list
 // of what's carried with what can be done with each. An item's name opens `look <item>`.
 function inventoryTab(m) {
@@ -479,12 +497,14 @@ function drawSheet() {
       el("span", { class: "name" }, m.name),
       el("span", { class: "class" }, st ? `${st.race} ${st.class}, level ${st.level}` : (m.class || "")),
       el("button", { class: "close", disabled: !canRefresh,
-        title: canRefresh ? "Ask the game again (st and i), once it isn't fighting or resting"
+        title: canRefresh ? "Ask the game again (st, i and spells), once it isn't fighting or resting"
           : "Only a bot in the game can refresh",
         onclick: () => order(m.name, { order: "refresh" }) }, "Refresh"),
       el("button", { onclick: () => sheetBox.close() }, "Close")),
-    el("div", { class: "tabs" }, tab("stats", "Stats"), tab("inventory", "Inventory")),
-    sheetOpen.tab === "stats" ? statsTab(m) : inventoryTab(m));
+    el("div", { class: "tabs" }, tab("stats", "Stats"), tab("inventory", "Inventory"),
+      tab("spells", "Spells")),
+    sheetOpen.tab === "stats" ? statsTab(m)
+      : sheetOpen.tab === "spells" ? spellsTab(m) : inventoryTab(m));
 }
 
 // Where a character was last recorded, for a rescue.

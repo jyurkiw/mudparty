@@ -1,7 +1,9 @@
 //! Character sheets (#10, design §6.9, §15.3): the status display and the inventory, read
 //! whenever their output arrives, whoever asked for it.
 
-use mp_engine::{Coins, Encumbrance, Inventory, Magic, SheetItem, SheetPart, SheetReader, Stat};
+use mp_engine::{
+    Coins, Encumbrance, Inventory, KnownSpell, Magic, SheetItem, SheetPart, SheetReader, Stat,
+};
 use mp_parse::{Event, Item, Rest, Vitals};
 
 fn prompt() -> Item {
@@ -307,5 +309,53 @@ fn experience_is_kept_up_by_kills() {
         (x.left, x.pct()),
         (0, 100),
         "ready to train, and no further"
+    );
+}
+
+fn row(level: i64, mana: i64, short: &str, name: &str) -> Item {
+    ev(Event::SpellRow {
+        level,
+        mana,
+        short: s(short),
+        name: s(name),
+    })
+}
+
+#[test]
+fn the_spell_list_is_read_until_the_prompt() {
+    let mut r = SheetReader::default();
+    assert_eq!(
+        r.on_item(&ev(Event::SpellsHeader { what: s("spells") })),
+        None
+    );
+    assert_eq!(r.on_item(&row(1, 2, "mmis", "magic missile")), None);
+    assert_eq!(r.on_item(&row(3, 4, "illu", "illuminate")), None);
+    assert_eq!(
+        r.on_item(&prompt()),
+        Some(SheetPart::Spells(vec![
+            KnownSpell {
+                level: 1,
+                mana: 2,
+                short: s("mmis"),
+                name: s("magic missile"),
+            },
+            KnownSpell {
+                level: 3,
+                mana: 4,
+                short: s("illu"),
+                name: s("illuminate"),
+            },
+        ]))
+    );
+    // A prompt with no list coming is nothing.
+    assert_eq!(r.on_item(&prompt()), None);
+}
+
+#[test]
+fn no_spells_is_an_empty_list() {
+    let mut r = SheetReader::default();
+    assert_eq!(
+        r.on_item(&ev(Event::SpellsNone { what: s("spells") })),
+        Some(SheetPart::Spells(Vec::new()))
     );
 }
