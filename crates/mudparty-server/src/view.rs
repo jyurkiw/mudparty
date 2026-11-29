@@ -35,7 +35,8 @@ pub struct Card {
     /// `unattended` (MudPlay dropped; the character stays in the game, idle).
     pub driver: Option<&'static str>,
     /// `offline`, `connecting`, `logging_in`, `reconnecting`, `logging_off`, or in the game
-    /// `fighting`, `resting`, `waiting` (held by a `@wait`) or `idle`.
+    /// `fighting`, `resting` or `meditating` (as the prompt says, or the rest engine; #104),
+    /// `waiting` (held by a `@wait`) or `idle`.
     pub mode: &'static str,
     pub vitals: Option<CardVitals>,
     pub room: Option<CardRoom>,
@@ -414,9 +415,14 @@ impl Card {
         self.mode = match (&self.state, self.running) {
             (_, false) => "offline",
             (Some(SessionState::InGame), true) => {
+                // The prompt's `%r` says so whoever started the rest: the rest engine, a
+                // `rest` typed by hand, or the game (#104).
+                let prompt = self.vitals.as_ref().map(|v| v.rest);
                 if self.target.is_some() {
                     "fighting"
-                } else if self.resting {
+                } else if prompt == Some("meditating") {
+                    "meditating"
+                } else if self.resting || prompt == Some("resting") {
                     "resting"
                 } else if !self.automation.held_by.is_empty() {
                     "waiting"

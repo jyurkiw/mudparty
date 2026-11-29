@@ -872,7 +872,12 @@ impl Server {
                 .lock()
                 .expect("cards lock")
                 .get(name)
-                .is_some_and(|c| matches!(c.mode, "idle" | "fighting" | "resting" | "waiting"))
+                .is_some_and(|c| {
+                    matches!(
+                        c.mode,
+                        "idle" | "fighting" | "resting" | "meditating" | "waiting"
+                    )
+                })
     }
 
     /// `#who`'s answer: each character mudparty holds, and who drives it.
