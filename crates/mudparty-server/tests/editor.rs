@@ -527,3 +527,75 @@ async fn a_file_round_trips_through_the_forms() {
     server.shutdown().await;
     sm.stop().await.unwrap();
 }
+
+// New character (#113): through the feed, a new file and its password are saved with no
+// revision, and the new card appears in the next `party` message.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_character_through_the_feed_brings_its_card() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::{connect_async, tungstenite::Message};
+
+    let (sm, dir, server) = server(&[StockChar::new("Tzarst", "Mage")]).await;
+    let addr = mudparty_server::web::serve(server.clone(), "127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    let (mut ws, _) = connect_async(format!("ws://{addr}/ws/ui")).await.unwrap();
+    let send = |v: serde_json::Value| Message::Text(v.to_string().into());
+    // The unfiled characters come with the choices.
+    ws.send(send(json!({"v": 1, "type": "edit_choices", "name": ""})))
+        .await
+        .unwrap();
+    let mut unfiled = None;
+    while unfiled.is_none() {
+        let Some(Ok(Message::Text(t))) = ws.next().await else {
+            panic!("the feed closed");
+        };
+        let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+        if v["type"] == "choices" {
+            unfiled = Some(v["unfiled"].clone());
+        }
+    }
+    let unfiled = unfiled.unwrap();
+    assert!(
+        unfiled
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|u| u["name"] == "Tzarst" && u["class"] == "Mage"),
+        "{unfiled}"
+    );
+    let config = json!({"schema": 1, "name": "Tzarst", "class": "Mage",
+        "login": {"account": "Tzarst", "steps": "default-silvermere", "takeover": true}});
+    ws.send(send(
+        json!({"v": 1, "type": "edit_save", "name": "Tzarst", "config": config, "password": "tz1"}),
+    ))
+    .await
+    .unwrap();
+    let mut saved = false;
+    let mut card = false;
+    while !(saved && card) {
+        let Some(Ok(Message::Text(t))) = ws.next().await else {
+            panic!("the feed closed");
+        };
+        let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+        match v["type"].as_str() {
+            Some("edit_saved") => saved = true,
+            Some("result") => panic!("refused: {v}"),
+            Some("party") if saved => {
+                card = v["members"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["name"] == "Tzarst" && m["can_log_in"] == true);
+            }
+            _ => {}
+        }
+    }
+    let file = fs::read_to_string(dir.path().join("characters/Tzarst.yaml")).unwrap();
+    assert!(file.contains("class: Mage"), "{file}");
+    assert!(!dir.path().join("characters/Tzarst.yml").exists());
+    let secrets = fs::read_to_string(dir.path().join("secrets.yaml")).unwrap();
+    assert!(secrets.contains("tz1"), "{secrets}");
+    server.shutdown().await;
+    sm.stop().await.unwrap();
+}
