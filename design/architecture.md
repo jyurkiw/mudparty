@@ -2566,7 +2566,11 @@ Selling loot by itself waits for a rule saying what to keep.
    `Command::Sell`, sold before any buying; `Report::SoldDone` takes them off. Not yet:
    a banker played in MudPlay, and a routine's `gear` rule asking the banker in place of
    buying for itself.
-6. The sheet's item actions (#101).
+6. The sheet's item actions (#101). *As built:* one order, `Order::Item { action, item,
+   to }` (`give`, `equip`, `remove`, `drop`, `sell`), checked against the card's sheet
+   (`remove` only for an item worn or held), sent as a line and followed by a sheet read
+   for a bot. `sell` goes through the party's banker when there is one (#100), else
+   `sell <item>` in a shop. A character given an item reads its sheet too.
 
 They're web interface work, in 1.1 with #95's. Picking up coins is #102 (Later).
 

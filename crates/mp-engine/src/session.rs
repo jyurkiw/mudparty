@@ -1773,6 +1773,8 @@ impl Runner {
                                     from: who.clone(),
                                     item: item.clone(),
                                 });
+                                // The sheet shows it (#101).
+                                sheet_due = true;
                             }
                             let sold = shopper.take_sold();
                             if !sold.is_empty() {

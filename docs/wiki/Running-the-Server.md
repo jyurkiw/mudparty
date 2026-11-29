@@ -133,7 +133,7 @@ Moving to the **YAML tab** shows the forms' changes as YAML, and moving back rea
 Each card's **Sheet** button (with the level, charm and money beside it) opens the character's sheet. A bot reads it after logging in; **Refresh** reads it again once the bot isn't fighting or resting.
 
 - **Stats** is the game's `st`, as the game lays it out. Each label, and the race and class, opens the game's own `help` for it.
-- **Inventory** lists the coins (worth, weight, room for more), what's equipped (each with **Remove**; **Look** shows `look <name>`), and what's carried, each with **Equip**, **Drop**, **Give** to another character, and **Sell** when the character is in a shop that buys. An item's name opens `look <item>`. An action refreshes the sheet.
+- **Inventory** lists the coins (worth, weight, room for more), what's equipped (each with **Remove**; **Look** shows `look <name>`), and what's carried, each with **Equip**, **Drop**, **Give** to another character, and **Sell**. In a party with a banker, Sell gives the item to the banker, who sells it at its own price in the next shop that buys it ([Parties](Parties-and-Remote-Commands)). Without a banker, Sell is offered only in a shop that buys, and sells there. An item's name opens `look <item>`. Each action is checked against the sheet first, so an item the sheet doesn't show is refused. It's then sent through the bot's pacing, and the sheet is read again afterwards, along with the sheet of anyone given the item. For a character played in MudPlay, the line is typed into your session, and the sheet fills when you type `i`.
 
 For a character you play in MudPlay, help, looks and actions are typed into your session, and the sheet fills when you type `st` or `i`.
 

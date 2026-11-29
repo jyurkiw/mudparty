@@ -361,25 +361,26 @@ function inventoryTab(m) {
   if (!inv) return el("div", { class: "sheet-body note" }, "Not read yet. Refresh asks the game with i.");
   const inGame = ["idle", "fighting", "resting", "meditating", "waiting"].includes(m.mode);
   const engine = m.driver === "engine";
-  // An item command, then the sheets again (a bot's; a played character's when typed).
-  const act = (line) => {
-    order(m.name, { order: "command", text: line });
-    if (engine) order(m.name, { order: "refresh" });
-  };
+  // An item action (#101): the server checks it against the sheet, sends it, and reads the
+  // sheet again (a bot's; a played character's fills when it types i).
+  const act = (action, item, to) => order(m.name, { order: "item", action, item, to });
   const look = (item) => ask(m, `look ${item}`, item);
   const name = (i) => el("span", { class: "link item", title: `look ${i.name}`,
     onclick: () => look(i.name) }, i.name);
   const others = (lastMsg ? lastMsg.members : [])
     .filter((x) => x.name !== m.name && x.running).map((x) => x.name);
   const shop = m.room && m.room.shop;
-  const selling = shop && !NOT_BUYING.includes(shop);
-  const button = (label, line, disabled) =>
-    el("button", { disabled: !inGame || disabled, onclick: () => act(line) }, label);
+  // A party's banker sells for its members (#100), wherever they are; with none, a shop.
+  const party = (lastMsg && lastMsg.parties || []).find((p) => p.file === m.party_file);
+  const banker = party && party.money && party.banker ? party.banker.name : null;
+  const selling = banker || (shop && !NOT_BUYING.includes(shop));
+  const button = (label, action, item, disabled) =>
+    el("button", { disabled: !inGame || disabled, onclick: () => act(action, item) }, label);
   const giveTo = (item) => {
     if (!others.length) return null;
     const pick = el("select", { disabled: !inGame }, ...others.map((o) => el("option", { value: o }, o)));
     return el("span", { class: "give" }, pick,
-      el("button", { disabled: !inGame, onclick: () => act(`give ${item} to ${pick.value}`) }, "Give"));
+      el("button", { disabled: !inGame, onclick: () => act("give", item, pick.value) }, "Give"));
   };
 
   const worn = inv.items.filter((i) => i.place);
@@ -401,7 +402,7 @@ function inventoryTab(m) {
       worn.length
         ? el("table", { class: "items" }, ...worn.map((i) => el("tr", {},
             el("td", {}, name(i)), el("td", { class: "note" }, i.place),
-            el("td", { class: "acts" }, button("Remove", `remove ${i.name}`)))))
+            el("td", { class: "acts" }, button("Remove", "remove", i.name)))))
         : el("div", { class: "note" }, "Nothing.")),
     el("div", { class: "section" },
       el("div", { class: "head" }, el("span", {}, "Carrying:")),
@@ -409,14 +410,18 @@ function inventoryTab(m) {
         ? el("table", { class: "items" }, ...carried.map((i) => el("tr", {},
             el("td", {}, name(i), i.count > 1 ? el("span", { class: "note" }, ` ×${i.count}`) : null),
             el("td", { class: "acts" },
-              button("Equip", `equip ${i.name}`),
-              button("Drop", `drop ${i.name}`),
-              selling ? button("Sell", `sell ${i.name}`) : null,
+              button("Equip", "equip", i.name),
+              button("Drop", "drop", i.name),
+              selling ? button("Sell", "sell", i.name) : null,
               giveTo(i.name)))))
         : el("div", { class: "note" }, "No items.")),
     !engine && m.driver ? el("div", { class: "note" },
       "Played in MudPlay: an action is typed into your session, and the sheet fills when you type i.") : null,
-    selling ? el("div", { class: "note" }, `In a shop (${shop}): Sell offers each item to it.`) : null);
+    banker && banker !== m.name
+      ? el("div", { class: "note" }, `Sell gives the item to ${banker}, the banker, who sells it at the next shop that buys it.`)
+      : selling ? el("div", { class: "note" }, banker
+        ? "Sell puts it on your list, for the next shop that buys it."
+        : `In a shop (${shop}): Sell offers each item to it.`) : null);
 }
 
 // A command's output, in a modal over the sheet: help text, a look. Answers arrive as
