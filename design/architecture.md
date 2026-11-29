@@ -2533,7 +2533,9 @@ Selling loot by itself waits for a rule saying what to keep.
 1. The sheets (#10): status, inventory, wealth and encumbrance, and the sheet page,
    view only.
 2. The party file and the banker (`highest_charm` from the sheets), with the party panel
-   (#97).
+   (#97). *As built:* `mp-config` `money.rs` (`Coins`, `Banker`, `Money`, `pick_banker`);
+   the party view carries `money` and `banker`, picked each time the feed is made, since
+   charm comes from the sheets; the panel sits in the party's box on the Characters page.
 3. Giving to the banker (#98).
 4. Bank runs (#99).
 5. Shopping by the banker, and selling (#100).

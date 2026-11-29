@@ -5,6 +5,7 @@
 mod character;
 mod error;
 mod files;
+mod money;
 mod party;
 mod place;
 mod routine;
@@ -20,6 +21,7 @@ pub use character::{
 };
 pub use error::ConfigError;
 pub use files::{Loaded, Secrets, character_from_text, load_character, load_server, revision};
+pub use money::{Banker, Coins, Money, pick_banker};
 pub use party::{PartyFile, load_party, party_file_name};
 pub use place::Place;
 pub use routine::{

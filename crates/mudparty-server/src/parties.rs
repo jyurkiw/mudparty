@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use mp_config::{CharacterConfig, ConfigError, PartyFile, PartyRole, party_file_name};
+use mp_config::{
+    Banker, CharacterConfig, ConfigError, Money, PartyFile, PartyRole, party_file_name, pick_banker,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -40,6 +42,19 @@ pub struct PartyView {
     /// Members listed here who are in an earlier party (by file name), and stay there.
     #[serde(skip)]
     elsewhere: Vec<String>,
+    /// Its money settings (#97, design §15.2), as the file holds them.
+    pub money: Option<Money>,
+    /// Who banks for it now, and why: picked as the feed is made, since charm comes from the
+    /// members' sheets. None without money settings, or with no member to pick yet.
+    pub banker: Option<BankerView>,
+}
+
+/// The party's banker, and why it's the one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BankerView {
+    pub name: String,
+    /// `named in the party file`, or `the most charm, 75`.
+    pub why: String,
 }
 
 impl PartyView {
@@ -125,6 +140,8 @@ fn views(files: Vec<(String, Result<PartyFile, ConfigError>)>, known: &[String])
                         None => e.message,
                     }],
                     elsewhere: Vec::new(),
+                    money: None,
+                    banker: None,
                 });
                 continue;
             }
@@ -161,6 +178,14 @@ fn views(files: Vec<(String, Result<PartyFile, ConfigError>)>, known: &[String])
             }
             None => p.members.first().cloned(),
         };
+        if let Some(Money {
+            banker: Banker::Named(b),
+            ..
+        }) = &p.money
+            && !p.members.iter().any(|m| m.eq_ignore_ascii_case(b))
+        {
+            problems.push(format!("the banker, {b}, isn't a member"));
+        }
         out.push(PartyView {
             name: p.name,
             file: stem,
@@ -168,6 +193,8 @@ fn views(files: Vec<(String, Result<PartyFile, ConfigError>)>, known: &[String])
             members: p.members,
             problems,
             elsewhere,
+            money: p.money,
+            banker: None,
         });
     }
     out
@@ -194,9 +221,29 @@ impl Server {
         views(read_all(&self.parties_dir()), &known)
     }
 
-    /// Every party, as last read, by file name.
+    /// Every party, as last read, by file name, each with its banker as the members' sheets
+    /// show them now (#97).
     pub fn parties(&self) -> Vec<PartyView> {
-        self.parties.lock().expect("parties lock").clone()
+        let mut parties = self.parties.lock().expect("parties lock").clone();
+        let cards = self.cards.lock().expect("cards lock");
+        let charm = |name: &str| {
+            cards
+                .get(name)
+                .and_then(|c| c.sheet.status.as_ref())
+                .map(|s| s.charm.value)
+        };
+        for p in &mut parties {
+            let Some(money) = &p.money else { continue };
+            let members: Vec<String> = p
+                .members
+                .iter()
+                .filter(|m| !p.elsewhere.contains(m))
+                .cloned()
+                .collect();
+            p.banker = pick_banker(&money.banker, &members, charm)
+                .map(|(name, why)| BankerView { name, why });
+        }
+        parties
     }
 
     /// Reads the parties again, and each card's party with them.

@@ -1,7 +1,7 @@
 //! A party's file, `parties/<file>.yaml` (#132, design §17.4): the characters who play
 //! together, in order, and the one the others follow in the game. The Characters page writes
-//! these whole; one written by hand reads the same. The money settings (#97) and the
-//! director's (#59) come later, in the same file.
+//! these whole; one written by hand reads the same. The party's money settings (#97, design
+//! §15.2) are in it too; the director's (#59) come later.
 
 use std::path::Path;
 
@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::ConfigError;
 use crate::files::{Loaded, revision};
+use crate::money::Money;
 
 /// The longest a party's name may be.
 const NAME_MAX: usize = 30;
@@ -29,6 +30,9 @@ pub struct PartyFile {
     /// Character names, in order. A character is in one party at most.
     #[serde(default)]
     pub members: Vec<String>,
+    /// Who banks for the party and what each member keeps (#97); none, no banker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub money: Option<Money>,
 }
 
 impl PartyFile {
@@ -39,6 +43,7 @@ impl PartyFile {
             name: name.trim().to_owned(),
             leader: None,
             members: Vec::new(),
+            money: None,
         }
     }
 
