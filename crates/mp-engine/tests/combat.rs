@@ -823,3 +823,31 @@ fn a_look_or_a_player_isn_t_an_attack() {
     .prompt(80);
     assert!(f.take_sent().is_empty());
 }
+
+// #87: the attack sent a second time just after `*Combat Engaged*`, with two monsters
+// sharing a name in the room (`fat giant rat`, `giant rat`). One attack an engagement.
+#[test]
+fn one_attack_per_engagement_with_two_monsters_sharing_a_name() {
+    let mut set = warrior();
+    set.targeting = vec![Rule::Priority(vec![s("*rat*")])];
+    let mut f = Fight::new(set);
+    f.here("fat giant rat, giant rat").prompt(80);
+    assert_eq!(f.take_sent(), ["a fat giant rat"]);
+    // Engaged; the round's blows both ways, the rat's own words among them; prompts.
+    f.msg(Msg::CombatEngaged).prompt(80);
+    f.msg(Msg::CombatMonHitYou {
+        text: s("The fat giant rat bites you for 2 damage!"),
+    })
+    .prompt(78);
+    f.msg(Msg::CombatMonMiss {
+        text: s("The giant rat lunges at you, but misses."),
+    })
+    .prompt(78);
+    for _ in 0..5 {
+        f.wait(5).prompt(78);
+    }
+    assert!(
+        f.take_sent().is_empty(),
+        "no second attack while the first is engaged"
+    );
+}

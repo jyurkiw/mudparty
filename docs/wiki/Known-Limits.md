@@ -7,7 +7,6 @@ What mudparty doesn't do yet, and the open issues worth knowing about while you 
 | `priority: ["*"]` attacks shopkeepers when no room files are compiled | Keepers are known from the compiled room files. Run `places compile`, or name the monsters. | [#89](https://github.com/jyurkiw/mudparty/issues/89) |
 | `rest.start_when_any` defaults to nothing | A bot with no start line never rests by itself. | |
 | Editing a running bot's file | Saving applies only a new `statline`; for the rest, press ↻ on its card (it applies without a logoff, at the next safe point). A changed `login` still logs the bot off and on. | |
-| An attack sent twice | Just after `*Combat Engaged*`, now and then, which turns combat off for a moment. Kills still happen. | [#87](https://github.com/jyurkiw/mudparty/issues/87) |
 | A torch that burns out | Replaced only at the next gear check, after a rest. | [#86](https://github.com/jyurkiw/mudparty/issues/86) |
 | A circuit's HP line on the way | Checked as it sets off; a bot worn down on the way (by another lair it walks through) still goes in. | [#88](https://github.com/jyurkiw/mudparty/issues/88) |
 | No fleeing | A bot fights to the end; a mortally wounded bot can't walk until it heals. | [#16](https://github.com/jyurkiw/mudparty/issues/16) |

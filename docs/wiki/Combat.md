@@ -194,4 +194,3 @@ Read from the file, but not used yet: the Avenger and Assassin spell backstab is
 
 ## Known oddities
 
-- The attack is sometimes sent a second time just after `*Combat Engaged*`, which silvermere answers with `*Combat Off*`, a few times before a fight settles. The kills still happen ([#87](https://github.com/jyurkiw/mudparty/issues/87)).
