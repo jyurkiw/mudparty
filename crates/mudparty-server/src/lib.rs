@@ -210,6 +210,18 @@ pub enum Order {
 /// Who a `wait` or `ok` from the web page is from, in `held_by`.
 pub const WEB: &str = "web";
 
+impl Bot {
+    /// A line for the game from the page: injected into a session played in MudPlay, to wait
+    /// for the user's half-typed line and the prompt (design §2); a bot's own, paced.
+    fn send_line(&self, line: String) {
+        if self.seated {
+            self.handle.send(Command::Inject(line));
+        } else {
+            self.handle.send(Command::Do(Effect::Send(line)));
+        }
+    }
+}
+
 struct Bot {
     handle: SessionHandle,
     rev: String,
@@ -688,6 +700,13 @@ impl Server {
             Order::Join { leader } => Command::Do(Effect::Join(leader)),
             Order::Pause => Command::Do(Effect::Stop(true)),
             Order::Resume => Command::Do(Effect::Stop(false)),
+            // Played in MudPlay, Refresh types the sheet's commands into the session (#10).
+            Order::Refresh if self.seated(name) => {
+                for line in ["st", "i", "spells"] {
+                    self.inject(name, line)?;
+                }
+                return Ok(format!("queued st, i and spells for {name}"));
+            }
             Order::Refresh => Command::RefreshSheet,
             Order::BankRun => {
                 let Some(keeps) = self.banker_keeps(name) else {
@@ -716,7 +735,7 @@ impl Server {
                     return Err(format!("{name} isn't running"));
                 };
                 for line in &lines {
-                    b.handle.send(Command::Do(Effect::Send(line.clone())));
+                    b.send_line(line.clone());
                 }
                 drop(bots);
                 self.record(
@@ -1533,9 +1552,7 @@ impl Server {
             let Some(b) = bots.get(name) else {
                 return Err(format!("{name} isn't running"));
             };
-            b.handle.send(Command::Do(Effect::Send(format!(
-                "give {item} to {banker}"
-            ))));
+            b.send_line(format!("give {item} to {banker}"));
             // The member's sheet shows it gone (#101).
             if !b.seated {
                 b.handle.send(Command::RefreshSheet);
@@ -1628,7 +1645,7 @@ impl Server {
         let Some(b) = bots.get(name) else {
             return Err(format!("{name} isn't running"));
         };
-        b.handle.send(Command::Do(Effect::Send(line.clone())));
+        b.send_line(line.clone());
         if !b.seated {
             b.handle.send(Command::RefreshSheet);
         }

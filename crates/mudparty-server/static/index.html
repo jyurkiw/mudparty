@@ -489,7 +489,9 @@ function drawSheet() {
   if (!m) { sheetBox.replaceChildren(el("div", { class: "sheet-body" }, "No such character.")); return; }
   const st = m.sheet.status;
   const inGame = ["idle", "fighting", "resting", "meditating", "waiting"].includes(m.mode);
-  const canRefresh = inGame && m.driver === "engine";
+  // A bot reads its sheet again itself; a character played in MudPlay has the commands
+  // typed into its session.
+  const canRefresh = inGame && (m.driver === "engine" || m.driver === "seat");
   const tab = (id, label) => el("button", { class: sheetOpen.tab === id ? "on" : "",
     onclick: () => { sheetOpen.tab = id; drawSheet(); } }, label);
   sheetBox.replaceChildren(
@@ -497,8 +499,9 @@ function drawSheet() {
       el("span", { class: "name" }, m.name),
       el("span", { class: "class" }, st ? `${st.race} ${st.class}, level ${st.level}` : (m.class || "")),
       el("button", { class: "close", disabled: !canRefresh,
-        title: canRefresh ? "Ask the game again (st, i and spells), once it isn't fighting or resting"
-          : "Only a bot in the game can refresh",
+        title: !canRefresh ? "Only a character in the game can refresh"
+          : m.driver === "seat" ? "Type st, i and spells into your MudPlay session"
+          : "Ask the game again (st, i and spells), once it isn't fighting or resting",
         onclick: () => order(m.name, { order: "refresh" }) }, "Refresh"),
       el("button", { onclick: () => sheetBox.close() }, "Close")),
     el("div", { class: "tabs" }, tab("stats", "Stats"), tab("inventory", "Inventory"),
