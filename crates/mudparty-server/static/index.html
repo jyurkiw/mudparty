@@ -77,6 +77,7 @@
   .bar.hp > i { background: var(--hp); }
   .bar.mp > i { background: var(--mp); }
   .bar.xp > i { background: var(--xp); }
+  .bar.unknown { background: repeating-linear-gradient(135deg, var(--chip) 0 6px, transparent 6px 12px); }
   .bar > span { position: relative; display: block; font-size: 12px; line-height: 18px;
                 padding-left: 6px; white-space: nowrap; }
   .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
@@ -176,6 +177,7 @@
 <dialog id="history"></dialog>
 <dialog id="editor"></dialog>
 <script src="editor.js"></script>
+<script src="bars.js"></script>
 <script>
 "use strict";
 let ws;
@@ -207,13 +209,14 @@ function el(tag, attrs, ...kids) {
   return e;
 }
 
-function bar(kind, cur, max) {
-  if (cur == null) return null;
-  const pct = max ? Math.max(0, Math.min(100, (cur * 100) / max)) : 100;
+// An HP or MP bar (bars.js): never full for a maximum nobody knows (#96).
+function bar(kind, cur, max, from) {
+  const b = barFill(kind, cur, max, from);
+  if (!b) return null;
   const fill = el("i");
-  fill.style.width = pct + "%";
-  return el("div", { class: "bar " + kind }, fill,
-    el("span", {}, `${kind.toUpperCase()} ${cur}${max ? "/" + max : ""}`));
+  fill.style.width = b.pct + "%";
+  return el("div", { class: "bar " + kind + (b.known ? "" : " unknown"), title: b.title },
+    fill, el("span", {}, b.label));
 }
 
 // The XP bar: held over the next level's total, as `exp` reckons it, and what's left.
@@ -541,8 +544,8 @@ function card(m) {
         onclick: () => order(m.name, { order: "reload" }),
       }, "↻"),
       logout(m)),
-    m.vitals ? bar("hp", m.vitals.hp, m.vitals.max_hp) : null,
-    m.vitals ? bar("mp", m.vitals.mp, m.vitals.max_mp) : null,
+    m.vitals ? bar("hp", m.vitals.hp, m.vitals.max_hp, m.vitals.max_from) : null,
+    m.vitals ? bar("mp", m.vitals.mp, m.vitals.max_mp, m.vitals.max_from) : null,
     xpBar(m.sheet.exp),
     el("div", {}, room),
     fight ? el("div", {}, "fighting " + fight) : null,
